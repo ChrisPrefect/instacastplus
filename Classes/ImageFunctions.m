@@ -8,6 +8,7 @@
 
 #import "ImageFunctions.h"
 #import <CoreText/CoreText.h>
+#import "ICAdSkipIconPath.h"
 
 
 CGImageRef CreateScaledCGImageFromCGImage(CGImageRef image, CGFloat maxSide)
@@ -353,17 +354,17 @@ UIImage* ICSkipToNextChapterImage(CGFloat pointSize)
     CGSize size = CGSizeMake(sizeValue, sizeValue);
     CGFloat scale = [UIScreen mainScreen].scale;
     UIImage* image = ICImageFromByDrawingInContextWithScale(size, NO, scale, ^{
-        UIColor* color = [UIColor blackColor];
-        UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:sizeValue * 0.62f
-                                                                                             weight:UIImageSymbolWeightRegular];
-        UIImage* symbol = [[UIImage systemImageNamed:@"forward.end" withConfiguration:config] imageWithTintColor:color
-                                                                                              renderingMode:UIImageRenderingModeAlwaysOriginal];
-        CGSize symbolSize = symbol.size;
-        CGRect symbolRect = CGRectMake(ceilf((sizeValue - symbolSize.width) * 0.5f),
-                                       ceilf((sizeValue - symbolSize.height) * 0.5f),
-                                       symbolSize.width,
-                                       symbolSize.height);
-        [symbol drawInRect:symbolRect];
+        CGPathRef path = ICAdSkipIconPath();
+        CGRect bounds = CGPathGetPathBoundingBox(path);
+        CGFloat pathScale = sizeValue * 0.95f / CGRectGetWidth(bounds);
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextTranslateCTM(context,
+                              (sizeValue - CGRectGetWidth(bounds) * pathScale) * 0.5f - CGRectGetMinX(bounds) * pathScale,
+                              (sizeValue - CGRectGetHeight(bounds) * pathScale) * 0.5f - CGRectGetMinY(bounds) * pathScale);
+        CGContextScaleCTM(context, pathScale, pathScale);
+        [[UIColor blackColor] setFill];
+        CGContextAddPath(context, path);
+        CGContextEOFillPath(context);
     });
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }

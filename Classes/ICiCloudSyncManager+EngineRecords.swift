@@ -162,7 +162,6 @@ extension ICiCloudSyncManager {
             )
             return nil
         }
-        guard !snapshot.requiresInitialBackfillFetchBeforeUpload else { return nil }
         let scopedChanges = syncEngine.state.pendingRecordZoneChanges.filter {
             context.options.scope.contains($0) && Self.pendingChangeIsEnabled($0, snapshot: snapshot)
         }
@@ -307,6 +306,9 @@ extension ICiCloudSyncManager {
             recordName = recordID.recordName
         @unknown default:
             return true
+        }
+        if snapshot.requiresInitialBackfillFetchBeforeUpload {
+            return recordName.hasPrefix(RecordPrefix.device)
         }
         if recordName.hasPrefix(RecordPrefix.episode)
             || recordName == RecordPrefix.listScrollPositions {

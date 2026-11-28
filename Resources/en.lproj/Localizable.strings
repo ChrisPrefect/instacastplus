@@ -2211,3 +2211,5 @@
 /* Chapter long press */
 "Create Skip Chapter Rule" = "Create Skip Chapter Rule";
 "Chapter Skipped" = "Skipped";
+
+"Keine Internetverbindung. Die Synchronisation wird automatisch fortgesetzt, sobald du wieder online bist." = "No Internet connection. Sync will resume automatically when you are back online.";

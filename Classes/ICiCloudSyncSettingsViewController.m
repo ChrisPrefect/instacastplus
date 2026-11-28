@@ -522,7 +522,7 @@ static CGFloat const ICiCloudSyncSettingsDeviceRowHeight = 70.0f;
 {
     BOOL syncEnabled = [ICiCloudSyncManager sharedManager].anySyncEnabled;
     BOOL syncInProgress = [ICiCloudSyncManager sharedManager].syncInProgress;
-    BOOL canStartSync = syncEnabled && !syncInProgress;
+    BOOL canStartSync = syncEnabled && !syncInProgress && ![ICiCloudSyncManager sharedManager].syncNetworkUnavailable;
     cell.textLabel.text = syncInProgress ? @"Syncing…".ls : @"Sync Now".ls;
     cell.userInteractionEnabled = canStartSync;
     cell.textLabel.enabled = syncEnabled;

@@ -135,10 +135,11 @@ static void controllers(UIViewController *vc, NSMutableArray *result) {
             NSMutableDictionary *state = [@{@"key":key, @"imageSize":@[@(source.size.width), @(source.size.height)],
                 @"renderedSize":@[@(rendered.width), @(rendered.height)], @"frame":rect([view convertRect:view.bounds toView:window()]), @"contentMode":@(view.contentMode),
                 @"sourceAlphaSize":alphaSize(source, [@"glyph-" stringByAppendingString:key])} mutableCopy];
-            if ([key isEqual:@"backButton"] || [key isEqual:@"forwardButton"]) {
-                BOOL chapter = [key isEqual:@"forwardButton"] && [[vc valueForKey:@"forwardChapterSkipActive"] boolValue];
-                NSString *name = [key isEqual:@"backButton"] ? @"gobackward" : (chapter ? @"forward.end" : @"goforward");
-                UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:source.size.width * (chapter ? .62 : .82) weight:UIImageSymbolWeightRegular];
+            // The chapter-skip image is a custom Ad/arrow glyph, without a native SF equivalent.
+            BOOL chapter = [key isEqual:@"forwardButton"] && [[vc valueForKey:@"forwardChapterSkipActive"] boolValue];
+            if ([key isEqual:@"backButton"] || ([key isEqual:@"forwardButton"] && !chapter)) {
+                NSString *name = [key isEqual:@"backButton"] ? @"gobackward" : @"goforward";
+                UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:source.size.width * .82 weight:UIImageSymbolWeightRegular];
                 UIImage *reference = [UIImage systemImageNamed:name withConfiguration:config];
                 state[@"referenceAlphaSize"] = alphaSize(reference, [[@"glyph-" stringByAppendingString:key] stringByAppendingString:@"-reference"]);
             }

@@ -649,6 +649,7 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
     var syncRetryWorkItem: DispatchWorkItem?
     var syncRetryRequiresAccountVerification = false
     var syncRetryGeneration = 0
+    var networkAccessObservation: NSKeyValueObservation?
     enum SyncActivityDirection { case up, down, verifying }
     var syncActivityDirection: SyncActivityDirection?
     var syncActivityRecordCount = 0
@@ -704,7 +705,13 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
             && !hasPendingInitialSettingsChoice
     }
 
+    @objc var syncNetworkUnavailable: Bool {
+        guard let application = UIApplication.shared as? Application else { return false }
+        return application.networkAccessTechnology == .technlogyNone
+    }
+
     @objc var syncInProgress: Bool {
+        guard !syncNetworkUnavailable else { return false }
         guard anySyncEnabled || hasPendingFinalDeviceRecordUpdate else { return false }
         let hasVisibleError = defaults.string(forKey: Self.lastErrorKey)?.isEmpty == false
         return activeSyncCycleCount > 0
@@ -881,7 +888,17 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
     }
 
     func fetchChangesForInitialBackfillMigration(_ syncEngine: CKSyncEngine) async throws {
+        let generation = cloudAccountGeneration
+        guard !Task.isCancelled else { return }
         _ = try await database.save(CKRecordZone(zoneID: zoneID))
+        guard generation == cloudAccountGeneration, isICloudAccountIdentityVerified,
+              !Task.isCancelled else { return }
+        // Device participation is independent of the user-data merge. Publish it now,
+        // so a rejected write (in particular a full quota) is visible before fetching
+        // the entire zone. The callback gate still holds every user-data record.
+        _ = try await sendChangesAndApplyCallbackOutcomes(syncEngine, generation: generation)
+        guard generation == cloudAccountGeneration, isICloudAccountIdentityVerified,
+              !Task.isCancelled, !hasUnresolvedSyncFailures else { return }
         try await syncEngine.fetchChanges()
     }
 
@@ -1085,6 +1102,9 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
         ), !cleanupStatus.isEmpty {
             return cleanupStatus
         }
+        if syncNetworkUnavailable, anySyncEnabled || hasPendingFinalDeviceRecordUpdate {
+            return NSLocalizedString("Keine Internetverbindung. Die Synchronisation wird automatisch fortgesetzt, sobald du wieder online bist.", comment: "")
+        }
         if !anySyncEnabled {
             guard hasPendingFinalDeviceRecordUpdate else {
                 return NSLocalizedString("Aus", comment: "")
@@ -1202,7 +1222,36 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
         center.addObserver(self, selector: #selector(episodeLoadingDidFail(_:)), name: NSNotification.Name.EpisodeLoadingManagerDidFailLoading, object: nil)
         center.addObserver(self, selector: #selector(episodeLoadingDidCancel(_:)), name: NSNotification.Name.EpisodeLoadingManagerDidCancelLoading, object: nil)
 
+        if let application = UIApplication.shared as? Application {
+            networkAccessObservation = application.observe(\.networkAccessTechnology, options: [.old, .new]) { [weak self] _, change in
+                let wasOffline = change.oldValue == ICNetworkAccessTechnlogy.technlogyNone
+                Task { @MainActor [weak self] in
+                    await self?.networkAvailabilityDidChange(wasOffline: wasOffline)
+                }
+            }
+        }
+
         startPostInitializationRecoveryLifecycle()
+    }
+
+    func networkAvailabilityDidChange(wasOffline: Bool) async {
+        postStateChanged()
+        guard wasOffline, !syncNetworkUnavailable, isStarted,
+              anySyncEnabled || hasPendingFinalDeviceRecordUpdate,
+              !isDeletingAllICloudData else { return }
+        resetSyncRetryBackoff()
+        if !isICloudAccountIdentityVerified {
+            await refreshAccountStatus()
+        }
+        guard !syncNetworkUnavailable, isStarted, isICloudAccountIdentityVerified,
+              !isDeletingAllICloudData else { return }
+        if anySyncEnabled {
+            await continueEnabledSyncAfterAccountVerification()
+            scheduleLowPrioritySync()
+        } else {
+            resumePendingFinalDeviceRecordUpdateIfNeeded()
+        }
+        postStateChanged()
     }
 
     func startPostInitializationRecoveryLifecycle() {
@@ -3910,6 +3959,7 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
         defer {
             if !Task.isCancelled {
                 lowPrioritySyncTask = nil
+                postStateChanged()
                 if shouldScheduleContinuation {
                     scheduleLowPrioritySync()
                 }
@@ -5090,9 +5140,9 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
 
     func sendChangesAndApplyCallbackOutcomes(_ syncEngine: CKSyncEngine,
                                              generation: Int) async throws -> Bool {
-        guard !requiresInitialBackfillFetchBeforeUpload else { return false }
+        guard !requiresInitialBackfillFetchBeforeUpload || hasPendingDeviceControlIntents else { return false }
         while true {
-            guard !requiresInitialBackfillFetchBeforeUpload else { return false }
+            guard !requiresInitialBackfillFetchBeforeUpload || hasPendingDeviceControlIntents else { return false }
             handledRecordZonePartialFailureInCurrentSend = false
             do {
                 try await syncEngine.sendChanges()
@@ -5133,6 +5183,7 @@ final class ICiCloudSyncEngineCallbackGate: @unchecked Sendable {
                 continue
             }
 
+            guard !requiresInitialBackfillFetchBeforeUpload else { return false }
             await queueNextInitialUploadPageDuringActiveSend()
             guard hasInitialUploadBackfillWork, hasPendingSyncChanges else {
                 return false
