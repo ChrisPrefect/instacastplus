@@ -59,10 +59,8 @@ static UIColor* ICResolvedThemeTintColor(void)
 {
     if (self.appearanceMode != ICAppearanceModeAutomatic) return;
 
-    // Check if iOS changed dark mode while app was in background
-    BOOL systemIsDark = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL currentIsDark = [self.appearance isKindOfClass:[ICNightAppearance class]];
-    if (systemIsDark != currentIsDark) {
+    if (self.nightSettingMode != currentIsDark) {
         [self updateAppearance];
     }
 }
@@ -217,8 +215,13 @@ static UIColor* ICResolvedThemeTintColor(void)
         case ICAppearanceModeLight:
             return NO;
         case ICAppearanceModeAutomatic:
-        default:
-            return [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+        default: {
+            // On activation the scene can receive the new style before the screen does.
+            // The scene also gives us the system style when the window has an app override.
+            UIWindowScene* scene = [(InstacastAppDelegate*)App.delegate window].windowScene;
+            UITraitCollection* traits = scene.traitCollection ?: [UIScreen mainScreen].traitCollection;
+            return traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        }
     }
 }
 
@@ -241,21 +244,6 @@ static UIColor* ICResolvedThemeTintColor(void)
     ICInvalidateThemeTintColorCache();
     UIWindow* rootWindow = [(InstacastAppDelegate*)App.delegate window];
 
-    // Determine the correct appearance based on mode
-    BOOL shouldUseDarkMode;
-    switch (self.appearanceMode) {
-        case ICAppearanceModeDark:
-            shouldUseDarkMode = YES;
-            break;
-        case ICAppearanceModeLight:
-            shouldUseDarkMode = NO;
-            break;
-        case ICAppearanceModeAutomatic:
-        default:
-            shouldUseDarkMode = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-            break;
-    }
-
     // Set overrideUserInterfaceStyle FIRST so trait collection is correct when appearance is created
     if (rootWindow) {
         switch (self.appearanceMode) {
@@ -274,7 +262,7 @@ static UIColor* ICResolvedThemeTintColor(void)
         [rootWindow layoutIfNeeded];
     }
 
-    if (shouldUseDarkMode) {
+    if (self.nightSettingMode) {
         self.appearance = [[ICNightAppearance alloc] init];
     } else {
         self.appearance = [[ICDaylightAppearance alloc] init];
