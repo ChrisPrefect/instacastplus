@@ -133,10 +133,11 @@ static CGFloat ICDownloadRetryButtonWidth(void)
             }
             [strongSelf _rebuildDisplayEpisodes];
             [strongSelf _updateCaption];
-            if (strongSelf.displayEpisodes.count == 0) {
+            if (strongSelf.displayEpisodes.count == 0 && strongSelf.navigationController.presentingViewController) {
                 [strongSelf dismissViewControllerAnimated:YES completion:NULL];
             } else {
                 [strongSelf.tableView reloadData];
+                [strongSelf _updateToolbar];
             }
         }];
         

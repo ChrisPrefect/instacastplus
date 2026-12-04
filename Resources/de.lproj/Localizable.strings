@@ -1799,7 +1799,7 @@
 "Unable to Clear Downloads" = "Downloads konnten nicht gelöscht werden";
 "Current downloads will be cancelled before all downloaded files are deleted." = "Laufende Downloads werden abgebrochen, bevor alle geladenen Dateien gelöscht werden.";
 "Some cached images could not be deleted. Restart the app and try again." = "Einige zwischengespeicherte Bilder konnten nicht gelöscht werden. Starte die App neu und versuche es erneut.";
-"Streaming stopped before the episode could be cached. Check your connection and try again." = "Das Streaming wurde beendet, bevor die Folge gespeichert werden konnte. Prüfe die Verbindung und versuche es erneut.";
+"The connection to this episode's audio source failed." = "Die Verbindung zur Audioquelle dieser Folge ist fehlgeschlagen.";
 "The episode could not be streamed because the server returned HTTP %ld (%@). Try again later." = "Die Folge konnte nicht gestreamt werden, weil der Server HTTP %ld (%@) zurückgegeben hat. Versuche es später erneut.";
 "The streamed response was not a valid audio or video file. Try downloading the episode again." = "Die übertragene Antwort war keine gültige Audio- oder Videodatei. Versuche erneut, die Folge zu laden.";
 "The streamed episode could not be written to this device. Check available storage and try again." = "Die gestreamte Folge konnte nicht auf dieses Gerät geschrieben werden. Prüfe den freien Speicherplatz und versuche es erneut.";

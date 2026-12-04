@@ -1799,7 +1799,7 @@
 "Unable to Clear Downloads" = "Unable to Clear Downloads";
 "Current downloads will be cancelled before all downloaded files are deleted." = "Current downloads will be cancelled before all downloaded files are deleted.";
 "Some cached images could not be deleted. Restart the app and try again." = "Some cached images could not be deleted. Restart the app and try again.";
-"Streaming stopped before the episode could be cached. Check your connection and try again." = "Streaming stopped before the episode could be cached. Check your connection and try again.";
+"The connection to this episode's audio source failed." = "The connection to this episode's audio source failed.";
 "The episode could not be streamed because the server returned HTTP %ld (%@). Try again later." = "The episode could not be streamed because the server returned HTTP %ld (%@). Try again later.";
 "The streamed response was not a valid audio or video file. Try downloading the episode again." = "The streamed response was not a valid audio or video file. Try downloading the episode again.";
 "The streamed episode could not be written to this device. Check available storage and try again." = "The streamed episode could not be written to this device. Check available storage and try again.";

@@ -591,7 +591,7 @@ static NSMutableSet* ICStreamingDetachedLoaderSet(void)
 
     NSError* terminalError = error ?: [NSError errorWithDomain:@"ICStreamingCacheErrorDomain"
                                                            code:1
-                                                       userInfo:@{NSLocalizedDescriptionKey: @"Streaming stopped before the episode could be cached. Check your connection and try again.".ls}];
+                                                       userInfo:@{NSLocalizedDescriptionKey: @"The episode download could not be completed.".ls}];
     self.terminalError = terminalError;
     for (AVAssetResourceLoadingRequest* request in [self.pendingRequests copy]) {
         [request finishLoadingWithError:terminalError];
@@ -1385,7 +1385,7 @@ didReceiveResponse:(NSURLResponse *)response
             NSError* streamingError = [NSError errorWithDomain:@"ICStreamingCacheErrorDomain"
                                                            code:3
                                                        userInfo:@{
-                                                           NSLocalizedDescriptionKey: @"Streaming stopped before the episode could be cached. Check your connection and try again.".ls,
+                                                           NSLocalizedDescriptionKey: @"The connection to this episode's audio source failed.".ls,
                                                            NSUnderlyingErrorKey: error,
                                                        }];
             [self _failWithError:streamingError];

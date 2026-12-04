@@ -4291,10 +4291,18 @@ preserveSubscriptionCleanupDeferredStarts:(BOOL)preserveDeferredStarts
                 NSDictionary* metadata = savedMetadata[episodeHash];
                 NSString* domain = metadata[@"errorDomain"] ?: @"ICCacheOperationErrorDomain";
                 NSInteger code = [metadata[@"errorCode"] integerValue];
-                NSString* description = metadata[@"errorDescription"] ?: @"The episode download could not be completed.".ls;
+                NSString* description = metadata[@"errorDescription"];
+                // Older stream failures stored the generic instruction to check the connection.
+                if ([domain isEqualToString:@"ICStreamingCacheErrorDomain"]) {
+                    if (code == 3) {
+                        description = @"The connection to this episode's audio source failed.".ls;
+                    } else if (code == 1) {
+                        description = nil;
+                    }
+                }
                 self->_downloadErrorsByEpisodeHash[episodeHash] = [NSError errorWithDomain:domain
                                                                                        code:code
-                                                                                   userInfo:@{NSLocalizedDescriptionKey: description}];
+                                                                                   userInfo:@{NSLocalizedDescriptionKey: description ?: @"The episode download could not be completed.".ls}];
                 self->_failedDownloadMetadataByEpisodeHash[episodeHash] = metadata;
                 if (![self->_failedDownloadEpisodeHashes containsObject:episodeHash]) {
                     [self->_failedDownloadEpisodeHashes addObject:episodeHash];
