@@ -44,6 +44,12 @@
 NSString* kDefaultEpisodesSelectedEpisodeUID = @"DefaultEpisodesSelectedEpisodeUID";
 static const NSUInteger kBulkEpisodeMutationBatchSize = 50;
 
+static NSString* ICSelectionDiagnosticRowsJSON(NSArray* rows)
+{
+    NSData* data = [NSJSONSerialization dataWithJSONObject:rows options:0 error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]";
+}
+
 // While a swipe action is open UIKit owns the cell layout. Every reloadData and every
 // pass over the visible cells tears that down mid-gesture, so background events
 // (downloads, playback, watch sync, transcription) are collected and applied once the
@@ -81,6 +87,8 @@ typedef NS_ENUM(NSInteger, ICEpisodeListDeferredUpdate) {
 @property (nonatomic, strong) UIButton* floatingConsumeAllButton API_AVAILABLE(ios(26.0));
 @property (nonatomic, strong) UIButton* floatingEditButton API_AVAILABLE(ios(26.0));
 @property (nonatomic, strong) UIToolbar* editingToolbar API_AVAILABLE(ios(26.0));
+
+- (void)_logSelectionState:(NSString*)reason affectedPath:(NSIndexPath*)affectedPath;
 
 - (void)_finishBulkEpisodeMutationWithCacheEpisodes:(NSMutableOrderedSet<CDEpisode*>*)cacheEpisodes
                                            automatic:(BOOL)automatic
@@ -875,7 +883,7 @@ typedef NS_ENUM(NSInteger, ICEpisodeListDeferredUpdate) {
         }
     }
     if (self.editingStyle == EpisodesTableViewEditingStyleDownload) {
-        [self _logSelectionState:@"reload-completed"];
+        [self _logSelectionState:@"reload-completed" affectedPath:nil];
     }
 }
 
@@ -2679,6 +2687,7 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
 
 - (void) downloadSelection:(id)sender
 {
+    [self _logSelectionState:@"download-requested" affectedPath:nil];
     NSArray* selectedIndexPathes = [self.tableView indexPathsForSelectedRows];
     NSMutableArray<CDEpisode*>* selectedEpisodes = [NSMutableArray arrayWithCapacity:selectedIndexPathes.count];
     for (NSIndexPath* selectedIndexPath in selectedIndexPathes) {
@@ -2786,27 +2795,65 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
 #pragma mark -
 #pragma mark Content Selection
 
-- (void)_logSelectionState:(NSString*)reason
+- (NSDictionary*)_selectionDiagnosticRowForCell:(EpisodesTableViewCell*)cell indexPath:(NSIndexPath*)path
+{
+    CDEpisode* episode = cell.objectValue;
+    return @{
+        @"row": path ? @(path.row) : @(-1),
+        @"cellID": [NSString stringWithFormat:@"%p", (__bridge void*)cell],
+        @"episodeHash": episode.objectHash ?: @"",
+        @"editing": @(cell.editing), @"selected": @(cell.selected),
+        @"editControl": @(cell.showsEditControl),
+        @"playHidden": @(cell.playAccessoryButton.hidden),
+        @"menuHidden": @(cell.primaryActionMenuButton.hidden),
+        @"contentX": @(CGRectGetMinX(cell.contentView.frame)),
+    };
+}
+
+- (NSArray*)_preparedSelectionRowsAdjacentToVisibleRows
+{
+    UITableView* table = self.tableView;
+    NSArray<NSIndexPath*>* visiblePaths = table.indexPathsForVisibleRows;
+    if (visiblePaths.count == 0) return @[];
+
+    NSInteger first = visiblePaths.firstObject.row;
+    NSInteger last = visiblePaths.lastObject.row;
+    NSInteger rowCount = [table numberOfRowsInSection:0];
+    NSMutableArray* prepared = [NSMutableArray arrayWithCapacity:4];
+    for (NSNumber* candidate in @[@(first - 2), @(first - 1), @(last + 1), @(last + 2)]) {
+        NSInteger row = candidate.integerValue;
+        if (row < 0 || row >= rowCount) continue;
+        NSIndexPath* path = [NSIndexPath indexPathForRow:row inSection:0];
+        UITableViewCell* cell = [table cellForRowAtIndexPath:path];
+        if ([cell isKindOfClass:EpisodesTableViewCell.class]) {
+            [prepared addObject:[self _selectionDiagnosticRowForCell:(EpisodesTableViewCell*)cell indexPath:path]];
+        }
+    }
+    return prepared;
+}
+
+- (void)_logSelectionScrollSettled
+{
+    if (self.editingStyle == EpisodesTableViewEditingStyleDownload && self.tableView.editing) {
+        [self _logSelectionState:@"scroll-settled" affectedPath:nil];
+    }
+}
+
+- (void)_logSelectionState:(NSString*)reason affectedPath:(NSIndexPath*)affectedPath
 {
     UITableView* table = self.tableView;
     NSMutableArray* rows = [NSMutableArray array];
+    NSArray* prepared = @[];
     // Leave UIKit's open swipe alone, including its cell enumeration/layout.
     if (!self.swipeInteractionActive) {
         for (EpisodesTableViewCell* cell in table.visibleCells) {
             if (![cell isKindOfClass:EpisodesTableViewCell.class]) continue;
-            NSIndexPath* path = [table indexPathForCell:cell];
-            CDEpisode* episode = cell.objectValue;
-            [rows addObject:@{
-                @"row": path ? @(path.row) : @(-1),
-                @"cellID": [NSString stringWithFormat:@"%p", (__bridge void*)cell],
-                @"episodeHash": episode.objectHash ?: @"",
-                @"editing": @(cell.editing), @"selected": @(cell.selected),
-                @"playHidden": @(cell.playAccessoryButton.hidden),
-                @"contentX": @(CGRectGetMinX(cell.contentView.frame)),
-            }];
+            [rows addObject:[self _selectionDiagnosticRowForCell:cell indexPath:[table indexPathForCell:cell]]];
+        }
+        if ([reason isEqualToString:@"editing-before"]) {
+            prepared = [self _preparedSelectionRowsAdjacentToVisibleRows];
         }
     }
-    NSData* data = [NSJSONSerialization dataWithJSONObject:rows options:0 error:nil];
     [[ICDiagnosticLogger shared] logEvent:@"episode-selection" message:@"state" metadata:@{
         @"reason": reason,
         @"controller": NSStringFromClass(self.class),
@@ -2815,9 +2862,21 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
         @"editingStyle": @(self.editingStyle),
         @"multipleSelection": @(table.allowsMultipleSelectionDuringEditing),
         @"swipeActive": @(self.swipeInteractionActive),
+        @"contextMenuActive": @(self.contextMenuInteractionActive),
+        @"tablePrefetching": @(table.prefetchingEnabled),
+        @"contentOffsetY": @(table.contentOffset.y),
+        @"tableWidth": @(CGRectGetWidth(table.bounds)),
+        @"tableHeight": @(CGRectGetHeight(table.bounds)),
+        @"tapAction": @([USER_DEFAULTS integerForKey:TapOnEpisodeAction]),
+        @"swipeLeftAction": @([USER_DEFAULTS integerForKey:EpisodeSwipeLeftAction]),
+        @"swipeRightAction": @([USER_DEFAULTS integerForKey:EpisodeSwipeRightAction]),
+        @"fontSizeLarger": @([USER_DEFAULTS integerForKey:kDefaultFontSizeLarger]),
+        @"contentSizeCategory": table.traitCollection.preferredContentSizeCategory ?: @"",
         @"rowCount": @(table.numberOfSections > 0 ? [table numberOfRowsInSection:0] : 0),
         @"selectedCount": @(table.indexPathsForSelectedRows.count),
-        @"visibleRows": data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]",
+        @"affectedRow": affectedPath ? @(affectedPath.row) : @(-1),
+        @"preparedRows": ICSelectionDiagnosticRowsJSON(prepared),
+        @"visibleRows": ICSelectionDiagnosticRowsJSON(rows),
     }];
 }
 
@@ -2847,6 +2906,9 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
         @"controllerEditing": @(self.editing), @"tableEditing": @(self.tableView.editing),
         @"tableID": [NSString stringWithFormat:@"%p", (__bridge void*)self.tableView],
     }];
+    if (editing && self.editingStyle == EpisodesTableViewEditingStyleDownload) {
+        [self _logSelectionState:@"editing-before" affectedPath:nil];
+    }
     [super setEditing:editing animated:animated];
 
     if (!editing) {
@@ -2854,7 +2916,7 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
     }
 
     [self _updateToolbarItemsAnimated:animated];
-    [self _logSelectionState:@"editing-applied"];
+    [self _logSelectionState:@"editing-applied" affectedPath:nil];
 }
 
 
@@ -2922,7 +2984,7 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
         cell.primaryActionMenuButton.menu = nil;
         if ([USER_DEFAULTS integerForKey:TapOnEpisodeAction] == ICTapOnEpisodeActionOpenContextMenu) {
             cell.primaryActionMenuButton.menu = [self _contextMenuForIndexPath:indexPath];
-            cell.primaryActionMenuButton.hidden = NO;
+            cell.primaryActionMenuButton.hidden = tableView.editing;
         }
     }
     
@@ -2985,7 +3047,7 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
 {
     [self _updateCacheButtonStateWithSelectedIndexPathes:[self.tableView indexPathsForSelectedRows]];
     if (self.editingStyle == EpisodesTableViewEditingStyleDownload) {
-        [self _logSelectionState:@"deselected"];
+        [self _logSelectionState:@"deselected" affectedPath:indexPath];
     }
 }
 
@@ -3002,7 +3064,7 @@ feedObjectIDsNeedingAutoDownload:feedObjectIDsNeedingAutoDownload
     
     if (self.editingStyle == EpisodesTableViewEditingStyleDownload) {
         [self _updateCacheButtonStateWithSelectedIndexPathes:[self.tableView indexPathsForSelectedRows]];
-        [self _logSelectionState:@"selected"];
+        [self _logSelectionState:@"selected" affectedPath:indexPath];
         return;
     }
     

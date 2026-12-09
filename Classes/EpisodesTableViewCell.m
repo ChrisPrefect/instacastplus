@@ -50,7 +50,7 @@
 @property (nonatomic, strong, readwrite) UIPanGestureRecognizer* panRecognizer;
 @property (nonatomic, readwrite) BOOL showsDeleteControl;
 @property (nonatomic, strong, readwrite) UIView* topSeparatorView;
-@property (nonatomic) BOOL showsEditControl;
+@property (nonatomic, readwrite) BOOL showsEditControl;
 
 @end
 
@@ -917,6 +917,13 @@
     progressView.hidden = !self.showsPlaybackProgress || self.consumeIndicator2.hidden;
     CGRect progressBounds = progressView.superview.bounds;
     progressView.frame = CGRectMake(0, CGRectGetHeight(progressBounds) - 2.0f, CGRectGetWidth(progressBounds), 2.0f);
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated
+{
+    [super setEditing:editing animated:animated];
+    // Let the table handle row taps in selection mode.
+    self.primaryActionMenuButton.hidden = editing || !self.primaryActionMenuButton.menu;
 }
 
 - (void) willTransitionToState:(UITableViewCellStateMask)state

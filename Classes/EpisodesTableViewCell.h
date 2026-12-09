@@ -21,6 +21,7 @@
 
 @property (nonatomic) BOOL canDelete;
 @property (nonatomic, readonly) BOOL showsDeleteControl;
+@property (nonatomic, readonly) BOOL showsEditControl;
 
 @property (nonatomic) BOOL embedded;
 @property (nonatomic) BOOL upNextStyle; // feed title above episode title, with image

@@ -10,9 +10,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class ICMetadataImage;
+
 @interface ChapterImageCell : UICollectionViewCell
 
 @property (nonatomic, weak) IBOutlet UIImageView* chapterImageView;
+@property (nonatomic, strong, nullable) ICMetadataImage* chapterArtwork;
+@property (nonatomic, getter=isChapterArtworkZoomAvailable) BOOL chapterArtworkZoomAvailable;
 
 @end
 

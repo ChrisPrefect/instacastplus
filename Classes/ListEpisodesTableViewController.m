@@ -929,6 +929,7 @@
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate
 {
     if (!decelerate) {
+        [self _logSelectionScrollSettled];
         if (self.episodeReloadPending) [self updateEpisodes];
         ICScheduleStoreScrollPositionForScrollView([self _scrollPersistenceKey], self.tableView, 0.5);
     }
@@ -936,6 +937,7 @@
 
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView
 {
+    [self _logSelectionScrollSettled];
     if (self.episodeReloadPending) [self updateEpisodes];
     ICScheduleStoreScrollPositionForScrollView([self _scrollPersistenceKey], self.tableView, 0.5);
 }

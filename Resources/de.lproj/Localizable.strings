@@ -3,6 +3,8 @@
 
 /* WebController.m */
 "Close" = "Schließen";
+"Chapter Artwork" = "Kapitelbild";
+"Enlarge Chapter Artwork" = "Kapitelbild vergrößern";
 "Either the server is not available or you may not have an internet connection." = "Entweder ist der Server derzeit nicht erreichbar, oder Sie haben möglicherweise keine Internetverbindung.";
 "Loading website failed." = "Webseite nicht geladen.";
 

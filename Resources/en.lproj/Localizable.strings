@@ -3,6 +3,8 @@
 
 /* WebController.m */
 "Close" = "Close";
+"Chapter Artwork" = "Chapter Artwork";
+"Enlarge Chapter Artwork" = "Enlarge Chapter Artwork";
 "Either the server is not available or you may not have an internet connection." = "Either the server is not available or you may not have an internet connection.";
 "Loading website failed." = "Loading website failed.";
 

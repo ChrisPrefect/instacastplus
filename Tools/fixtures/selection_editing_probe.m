@@ -4,8 +4,10 @@
 #import <objc/runtime.h>
 
 @interface NSObject (SelectionProbeAPI)
++ (id)shared;
 + (id)sharedDatabaseManager;
 + (id)sharedAudioSession;
++ (id)sharedCacheManager;
 + (id)playbackManager;
 + (id)viewControllerWithList:(id)list;
 - (void)save;
@@ -16,6 +18,8 @@
 - (BOOL)_selectMainSidebarListWithUID:(NSString*)uid;
 - (void)playEpisode:(id)episode queueUpCurrent:(BOOL)queue at:(double)position autostart:(BOOL)autostart;
 - (void)pause;
+- (NSURL*)URLForCachedEpisode:(id)episode;
+- (NSArray*)crashLogMailAttachments;
 @end
 
 static NSString* directory;
@@ -37,7 +41,8 @@ static NSDictionary* snapshot(void) {
         UIView* play = [cell valueForKey:@"playAccessoryButton"];
         UIImageView* artwork = [cell valueForKey:@"iconView"];
         CGRect imageRect = [artwork convertRect:artwork.bounds toView:cell];
-        [cells addObject:@{@"row": @(path.row), @"editing": @(cell.editing), @"selected": @(cell.selected),
+        [cells addObject:@{@"row": @(path.row), @"cellID": [NSString stringWithFormat:@"%p", (__bridge void*)cell],
+            @"editing": @(cell.editing), @"selected": @(cell.selected),
             @"playHidden": @(play.hidden), @"imageX": @(imageRect.origin.x), @"imageWidth": @(imageRect.size.width),
             @"contentX": @(cell.contentView.frame.origin.x), @"editControl": [cell valueForKey:@"showsEditControl"] ?: @NO}];
     }
@@ -49,6 +54,24 @@ static NSDictionary* snapshot(void) {
         @"visible": cells,
         @"UIKitHasEditControlGetter": @(class_getInstanceMethod(UITableViewCell.class, NSSelectorFromString(@"showsEditControl")) != NULL),
         @"UIKitHasEditControlSetter": @(class_getInstanceMethod(UITableViewCell.class, NSSelectorFromString(@"setShowsEditControl:")) != NULL)};
+}
+
+static NSArray* preparedFirstRows(void) {
+    UITableView* table = screen.tableView;
+    if (table.numberOfSections == 0) return @[];
+    NSArray* visiblePaths = table.indexPathsForVisibleRows;
+    NSMutableArray* rows = [NSMutableArray array];
+    for (NSInteger row = 0; row < MIN(2, [table numberOfRowsInSection:0]); row++) {
+        NSIndexPath* path = [NSIndexPath indexPathForRow:row inSection:0];
+        UITableViewCell* cell = [table cellForRowAtIndexPath:path];
+        if (!cell) continue;
+        UIView* play = [cell valueForKey:@"playAccessoryButton"];
+        [rows addObject:@{@"row": @(row), @"cellID": [NSString stringWithFormat:@"%p", (__bridge void*)cell],
+            @"visible": @([visiblePaths containsObject:path]), @"editing": @(cell.editing),
+            @"editControl": [cell valueForKey:@"showsEditControl"] ?: @NO, @"playHidden": @(play.hidden),
+            @"contentX": @(cell.contentView.frame.origin.x)}];
+    }
+    return rows;
 }
 
 @interface ICSelectionEditingProbe : NSObject @end
@@ -74,7 +97,10 @@ static NSDictionary* snapshot(void) {
                     [feed setValue:@"Auswahlprüfung" forKey:@"title"];
                     [feed setValue:[NSURL URLWithString:@"https://example.invalid/selection.xml"] forKey:@"sourceURL"];
                     [feed setValue:@YES forKey:@"subscribed"];
-                    for (NSInteger i=0; i<80; i++) {
+                    NSInteger episodeCount = request[@"episodeCount"] ? [request[@"episodeCount"] integerValue] : 80;
+                    NSString* downloadBase = request[@"downloadBaseURL"];
+                    NSURL* downloadBaseURL = downloadBase ? [NSURL URLWithString:downloadBase] : nil;
+                    for (NSInteger i=0; i<episodeCount; i++) {
                         NSManagedObject* episode = [NSEntityDescription insertNewObjectForEntityForName:@"Episode" inManagedObjectContext:context];
                         [episode setValue:feed forKey:@"feed"];
                         NSString* title = i%3 == 0
@@ -88,8 +114,15 @@ static NSDictionary* snapshot(void) {
                         [episode setValue:[NSDate dateWithTimeIntervalSinceNow:-i] forKey:@"pubDate"];
                         [episode setValue:@NO forKey:@"consumed"];
                         [episode setValue:@NO forKey:@"archived"];
-                        [episode setValue:@1800 forKey:@"duration"];
+                        [episode setValue:downloadBaseURL ? @60 : @1800 forKey:@"duration"];
                         [episode reconstructObjectHash];
+                        if (downloadBaseURL) {
+                            NSManagedObject* medium = [NSEntityDescription insertNewObjectForEntityForName:@"Medium" inManagedObjectContext:context];
+                            [medium setValue:episode forKey:@"episode"];
+                            NSURL* mediaURL = [downloadBaseURL URLByAppendingPathComponent:[NSString stringWithFormat:@"episode-%02ld.wav", (long)i]];
+                            [medium setValue:mediaURL forKey:@"fileURL"];
+                            [medium setValue:@"audio/wav" forKey:@"mimeType"];
+                        }
                     }
                     NSManagedObject* playing = [NSEntityDescription insertNewObjectForEntityForName:@"Episode" inManagedObjectContext:context];
                     [playing setValue:feed forKey:@"feed"];
@@ -113,6 +146,25 @@ static NSDictionary* snapshot(void) {
                         @throw [NSException exceptionWithName:@"MissingFixtureList" reason:nil userInfo:nil];
                     screen = findList(root);
                     [[NSClassFromString(@"AudioSession") sharedAudioSession] playEpisode:playing queueUpCurrent:NO at:10 autostart:NO];
+                } else if ([action isEqual:@"prepared-first-rows"]) {
+                    reply[@"prepared"] = preparedFirstRows();
+                } else if ([action isEqual:@"export-diagnostics"]) {
+                    Class loggerClass = NSClassFromString(@"ICDiagnosticLogger") ?: NSClassFromString(@"InstacastPlus.ICDiagnosticLogger");
+                    id attachment = [[loggerClass shared] crashLogMailAttachments].firstObject;
+                    NSData* data = [attachment valueForKey:@"data"];
+                    NSString* path = [directory stringByAppendingPathComponent:@"InstacastPlus-CrashLogs.txt"];
+                    if (![data writeToFile:path atomically:YES]) {
+                        @throw [NSException exceptionWithName:@"DiagnosticExportFailed" reason:nil userInfo:nil];
+                    }
+                } else if ([action isEqual:@"downloads"]) {
+                    id cache = [NSClassFromString(@"CacheManager") sharedCacheManager];
+                    NSMutableDictionary* sizes = [NSMutableDictionary dictionary];
+                    for (NSManagedObject* episode in [screen valueForKey:@"episodes"]) {
+                        NSURL* url = [cache URLForCachedEpisode:episode];
+                        NSDictionary* attributes = url ? [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil] : nil;
+                        if (attributes) sizes[[episode valueForKey:@"title"]] = attributes[NSFileSize];
+                    }
+                    reply[@"downloadSizes"] = sizes;
                 } else if ([action isEqual:@"toggle"]) {
                     [(id)screen editForCachingAction:nil];
                 } else if ([action isEqual:@"select"]) {

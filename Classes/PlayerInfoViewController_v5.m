@@ -8,6 +8,7 @@
 
 #import <objc/runtime.h>
 #import <math.h>
+#import <AVFoundation/AVFoundation.h>
 
 #import "InstacastPlus-Swift.h"
 #import "PlayerInfoViewController_v5.h"
@@ -47,6 +48,99 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
 @end
 
 @implementation ICPlayerChapterDisplayItem
+@end
+
+@interface ICChapterArtworkZoomViewController : UIViewController <UIScrollViewDelegate>
+- (instancetype)initWithImage:(UIImage*)image label:(NSString*)label;
+@end
+
+@implementation ICChapterArtworkZoomViewController {
+    UIImageView* _artworkView;
+    UIScrollView* _zoomView;
+    CGSize _viewportSize;
+}
+
+- (instancetype)initWithImage:(UIImage*)image label:(NSString*)label
+{
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _artworkView = [[UIImageView alloc] initWithImage:image];
+        _artworkView.contentMode = UIViewContentModeScaleAspectFit;
+        _artworkView.isAccessibilityElement = YES;
+        _artworkView.accessibilityIdentifier = @"ChapterArtworkZoomImage";
+        _artworkView.accessibilityLabel = label.length > 0 ? label : @"Chapter Artwork".ls;
+    }
+    return self;
+}
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+    UIBarButtonItem* close = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(_close)];
+    close.accessibilityIdentifier = @"CloseChapterArtworkZoom";
+    self.navigationItem.leftBarButtonItem = close;
+
+    _zoomView = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    _zoomView.accessibilityIdentifier = @"ChapterArtworkZoom";
+    _zoomView.translatesAutoresizingMaskIntoConstraints = NO;
+    _zoomView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    _zoomView.minimumZoomScale = 1;
+    _zoomView.maximumZoomScale = 4;
+    _zoomView.showsHorizontalScrollIndicator = NO;
+    _zoomView.showsVerticalScrollIndicator = NO;
+    _zoomView.delegate = self;
+    [_zoomView addSubview:_artworkView];
+    [self.view addSubview:_zoomView];
+
+    UILayoutGuide* safeArea = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_zoomView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [_zoomView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor],
+        [_zoomView.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
+        [_zoomView.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
+    ]];
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    CGSize viewport = _zoomView.bounds.size;
+    if (viewport.width <= 0 || viewport.height <= 0 || CGSizeEqualToSize(_viewportSize, viewport)) {
+        return;
+    }
+    _viewportSize = viewport;
+    [_zoomView setZoomScale:_zoomView.minimumZoomScale animated:NO];
+    CGRect fitted = AVMakeRectWithAspectRatioInsideRect(_artworkView.image.size, (CGRect){CGPointZero, viewport});
+    _artworkView.frame = (CGRect){CGPointZero, fitted.size};
+    _zoomView.contentSize = fitted.size;
+    _zoomView.contentOffset = CGPointZero;
+    [self scrollViewDidZoom:_zoomView];
+}
+
+- (UIView*)viewForZoomingInScrollView:(UIScrollView*)scrollView
+{
+    return _artworkView;
+}
+
+- (void)scrollViewDidZoom:(UIScrollView*)scrollView
+{
+    CGSize viewport = scrollView.bounds.size;
+    CGSize imageSize = _artworkView.frame.size;
+    _artworkView.center = CGPointMake(MAX(viewport.width, imageSize.width) / 2,
+                                     MAX(viewport.height, imageSize.height) / 2);
+}
+
+- (void)_close
+{
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (BOOL)accessibilityPerformEscape
+{
+    [self _close];
+    return YES;
+}
 @end
 
 static NSDictionary* ICTranscriptCueMake(NSTimeInterval start, NSTimeInterval end, NSString* text)
@@ -4206,6 +4300,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 - (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath
 {
     ChapterImageCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"chapter_cell" forIndexPath:indexPath];
+    cell.chapterArtwork = nil;
     cell.chapterImageView.contentMode = UIViewContentModeScaleAspectFit;
 
     // Index 0 is always episode/feed artwork, indices 1...N are chapter images
@@ -4223,9 +4318,14 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         if (chapterIndex < self->chapterImagesArray.count && [self->chapterImagesArray objectAtIndex:chapterIndex] != nil)
         {
             ICMetadataImage* artwork = self->chapterImagesArray[chapterIndex];
+            cell.chapterArtwork = artwork;
             [artwork loadPlatformImageScaleToWidth:CGRectGetWidth(self.view.bounds)*[ImageCacheManager scalingFactor] completion:^(id platformImage) {
+                if (cell.chapterArtwork != artwork) {
+                    return;
+                }
                 if (platformImage) {
                     cell.chapterImageView.image = platformImage;
+                    cell.chapterArtworkZoomAvailable = YES;
                     UIColor *averageColor = [self averageColorFromImage:platformImage];
                     cell.contentView.backgroundColor = averageColor;
                 } else {
@@ -4238,6 +4338,42 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         }
     }
     return cell;
+}
+
+- (BOOL)collectionView:(UICollectionView*)collectionView shouldSelectItemAtIndexPath:(NSIndexPath*)indexPath
+{
+    ChapterImageCell* cell = (ChapterImageCell*)[collectionView cellForItemAtIndexPath:indexPath];
+    return cell.isChapterArtworkZoomAvailable;
+}
+
+- (void)collectionView:(UICollectionView*)collectionView didSelectItemAtIndexPath:(NSIndexPath*)indexPath
+{
+    [collectionView deselectItemAtIndexPath:indexPath animated:NO];
+    ChapterImageCell* cell = (ChapterImageCell*)[collectionView cellForItemAtIndexPath:indexPath];
+    ICMetadataImage* artwork = cell.chapterArtwork;
+    UIViewController* presenter = self.navigationController;
+    if (!cell.isChapterArtworkZoomAvailable || presenter.presentedViewController) {
+        return;
+    }
+
+    [artwork loadPlatformImageWithCompletion:^(UIImage* image) {
+        if (!image || presenter.presentedViewController || !presenter.viewIfLoaded.window) {
+            return;
+        }
+        ICChapterArtworkZoomViewController* detail = [[ICChapterArtworkZoomViewController alloc] initWithImage:image label:artwork.label];
+        UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:detail];
+        // Keep the player visible to UIKit so covering it doesn't reset the carousel.
+        navigation.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        navigation.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+        navigation.modalPresentationCapturesStatusBarAppearance = YES;
+        navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
+        [barAppearance configureWithOpaqueBackground];
+        barAppearance.backgroundColor = UIColor.blackColor;
+        navigation.navigationBar.standardAppearance = barAppearance;
+        navigation.navigationBar.scrollEdgeAppearance = barAppearance;
+        [presenter presentViewController:navigation animated:YES completion:nil];
+    }];
 }
 
 - (UIColor *)averageColorFromImage:(UIImage *)image {
