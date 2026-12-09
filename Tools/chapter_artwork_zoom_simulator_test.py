@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import wave
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,9 +59,13 @@ def main():
         "runtime": runtime, "device": device, "app": str(app),
         "appBinarySHA256": {p.name: sha256(p) for p in app.glob("InstacastPlus*") if p.is_file()},
         "audio": {"url": EPISODE_URL, "path": str(audio), "sha256": sha256(audio), "position": 4078},
-        "expected": "At the reported playback position, swipe back twice to the screenshot's chapter artwork. "
-                    "Tap it, view its original pixels, pinch and pan, close with playback continuing, "
-                    "swipe to the next image, and reopen at the fitted scale.",
+        "coverFixture": "90-second WAV with no chapters and a cached test cover.",
+        "expected": "An upward drag leaves a cover fixed when there is no content below it. Adding a bookmark "
+                    "allows scrolling to the bookmark. In the TestFlight episode swipe back twice to the reported "
+                    "artwork, open it with no overlays or navigation bar, pinch and pan, and tap to close "
+                    "with playback continuing. Swipe in fullscreen and retain the chosen image across an "
+                    "artwork marker and 30 seconds of inactivity. Swipe in the player and keep that position "
+                    "across an artwork marker, then return to the newest playback image after 30 seconds.",
     }, indent=2))
     sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"]).stdout.strip()
     library = out / "ChapterArtworkZoomProbe.dylib"
@@ -75,8 +80,12 @@ def main():
     directory = container / "Documents/ChapterArtworkZoom"
     directory.mkdir(parents=True)
     shutil.copy2(audio, directory / "Episode-243.mp3")
+    with wave.open(str(directory / "Cover.wav"), "wb") as cover_audio:
+        cover_audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        cover_audio.writeframes(b"\0\0" * 8000 * 90)
     run(["xcrun", "simctl", "launch", f"--stdout={out / 'app.log'}", f"--stderr={out / 'app-errors.log'}",
-         args.udid, BUNDLE, "-AppleLanguages", "(de)", "-AppleLocale", "de_CH", "-onboard_will_show", "YES"],
+         args.udid, BUNDLE, "-AppleLanguages", "(de)", "-AppleLocale", "de_CH", "-onboard_will_show", "YES",
+         "-AutoDownloadWhileStreaming", "NO"],
         env=dict(os.environ, SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=str(library)))
     project = out / "NativeScroll.xcodeproj"
     project.mkdir()

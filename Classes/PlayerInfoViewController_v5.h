@@ -13,7 +13,6 @@
 @interface PlayerInfoViewController_v5 : UITableViewController
 {
     NSArray* chapterImagesArray;
-    NSTimer *currentImageTimer;
     UIButton* chevronIndicatorView;
 }
 

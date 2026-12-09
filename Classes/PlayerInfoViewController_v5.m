@@ -50,24 +50,32 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
 @implementation ICPlayerChapterDisplayItem
 @end
 
-@interface ICChapterArtworkZoomViewController : UIViewController <UIScrollViewDelegate>
-- (instancetype)initWithImage:(UIImage*)image label:(NSString*)label;
+@interface ICChapterArtworkZoomViewController : UIViewController <UIScrollViewDelegate, UIGestureRecognizerDelegate>
+- (instancetype)initWithArtworks:(NSArray<ICMetadataImage*>*)artworks index:(NSInteger)index image:(UIImage*)image;
+@property (nonatomic, copy) void (^didClose)(ICMetadataImage* artwork);
 @end
 
 @implementation ICChapterArtworkZoomViewController {
+    NSArray<ICMetadataImage*>* _artworks;
+    NSInteger _displayedArtworkIndex;
+    NSInteger _requestedArtworkIndex;
     UIImageView* _artworkView;
     UIScrollView* _zoomView;
     CGSize _viewportSize;
 }
 
-- (instancetype)initWithImage:(UIImage*)image label:(NSString*)label
+- (instancetype)initWithArtworks:(NSArray<ICMetadataImage*>*)artworks index:(NSInteger)index image:(UIImage*)image
 {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
+        _artworks = [artworks copy];
+        _displayedArtworkIndex = index;
+        _requestedArtworkIndex = index;
         _artworkView = [[UIImageView alloc] initWithImage:image];
         _artworkView.contentMode = UIViewContentModeScaleAspectFit;
         _artworkView.isAccessibilityElement = YES;
         _artworkView.accessibilityIdentifier = @"ChapterArtworkZoomImage";
+        NSString* label = _artworks[index].label;
         _artworkView.accessibilityLabel = label.length > 0 ? label : @"Chapter Artwork".ls;
     }
     return self;
@@ -77,9 +85,11 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
 {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
-    UIBarButtonItem* close = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(_close)];
-    close.accessibilityIdentifier = @"CloseChapterArtworkZoom";
-    self.navigationItem.leftBarButtonItem = close;
+    self.view.accessibilityViewIsModal = YES;
+    _artworkView.accessibilityCustomActions = @[
+        [[UIAccessibilityCustomAction alloc] initWithName:@"Close".ls target:self selector:@selector(accessibilityPerformEscape)]
+    ];
+    [self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_close)]];
 
     _zoomView = [[UIScrollView alloc] initWithFrame:CGRectZero];
     _zoomView.accessibilityIdentifier = @"ChapterArtworkZoom";
@@ -90,8 +100,18 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
     _zoomView.showsHorizontalScrollIndicator = NO;
     _zoomView.showsVerticalScrollIndicator = NO;
     _zoomView.delegate = self;
+    _zoomView.panGestureRecognizer.enabled = NO;
     [_zoomView addSubview:_artworkView];
     [self.view addSubview:_zoomView];
+
+    UISwipeGestureRecognizer* next = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_swipe:)];
+    next.direction = UISwipeGestureRecognizerDirectionLeft;
+    next.delegate = self;
+    [self.view addGestureRecognizer:next];
+    UISwipeGestureRecognizer* previous = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_swipe:)];
+    previous.direction = UISwipeGestureRecognizerDirectionRight;
+    previous.delegate = self;
+    [self.view addGestureRecognizer:previous];
 
     UILayoutGuide* safeArea = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -100,6 +120,11 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
         [_zoomView.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
         [_zoomView.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
     ]];
+}
+
+- (BOOL)prefersStatusBarHidden
+{
+    return YES;
 }
 
 - (void)viewDidLayoutSubviews
@@ -125,15 +150,50 @@ static NSString* kFeedPropertyPreferredTranscriptURL = @"preferredTranscriptURL"
 
 - (void)scrollViewDidZoom:(UIScrollView*)scrollView
 {
+    scrollView.panGestureRecognizer.enabled = scrollView.zoomScale > scrollView.minimumZoomScale;
     CGSize viewport = scrollView.bounds.size;
     CGSize imageSize = _artworkView.frame.size;
     _artworkView.center = CGPointMake(MAX(viewport.width, imageSize.width) / 2,
                                      MAX(viewport.height, imageSize.height) / 2);
 }
 
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)gestureRecognizer
+{
+    return !_zoomView.isZooming && _zoomView.zoomScale <= _zoomView.minimumZoomScale;
+}
+
+- (void)_swipe:(UISwipeGestureRecognizer*)gesture
+{
+    NSInteger index = _requestedArtworkIndex + (gesture.direction == UISwipeGestureRecognizerDirectionLeft ? 1 : -1);
+    if (index < 0 || index >= (NSInteger)_artworks.count) {
+        return;
+    }
+    _requestedArtworkIndex = index;
+    ICMetadataImage* artwork = _artworks[index];
+    __weak typeof(self) weakSelf = self;
+    [artwork loadPlatformImageWithCompletion:^(UIImage* image) {
+        typeof(self) self = weakSelf;
+        if (!self || !image || index != self->_requestedArtworkIndex || index == self->_displayedArtworkIndex || self.isBeingDismissed) {
+            return;
+        }
+        self->_displayedArtworkIndex = index;
+        self->_artworkView.image = image;
+        self->_artworkView.accessibilityLabel = artwork.label.length > 0 ? artwork.label : @"Chapter Artwork".ls;
+        self->_viewportSize = CGSizeZero;
+        [self.view setNeedsLayout];
+    }];
+}
+
 - (void)_close
 {
-    [self dismissViewControllerAnimated:YES completion:nil];
+    if (self.isBeingDismissed) {
+        return;
+    }
+    ICMetadataImage* artwork = _artworks[_displayedArtworkIndex];
+    void (^didClose)(ICMetadataImage*) = self.didClose;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (didClose) didClose(artwork);
+    }];
 }
 
 - (BOOL)accessibilityPerformEscape
@@ -631,6 +691,7 @@ enum {
                                        episode:(CDEpisode*)episode
                                       attempts:(NSMutableOrderedSet<NSString*>*)attempts;
 - (void) _syncChapterImageCollectionToCurrentArtwork;
+- (void)_scrollToChapterArtworkAtIndex:(NSUInteger)index;
 - (void)_setEpisodeArtworkForCell:(ChapterImageCell*)cell collectionView:(UICollectionView*)collectionView indexPath:(NSIndexPath*)indexPath imageURL:(NSURL*)imageURL;
 @end
 
@@ -663,6 +724,8 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     NSInteger _transcriptSearchGeneration;
     UIVisualEffect* _transcriptSearchBarEffect; // saved glass effect for materialize/dematerialize
     BOOL _suppressChapterReload;
+    BOOL _browsingChapterArtwork;
+    NSTimer* _chapterArtworkReturnTimer;
 }
 
 + (instancetype) viewController {
@@ -671,6 +734,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
 - (void) dealloc
 {
+    [_chapterArtworkReturnTimer invalidate];
     [self.transcriptTask cancel];
     for (NSURLSessionDataTask* task in self.transcriptPrefetchTasks.allValues) {
         [task cancel];
@@ -717,7 +781,12 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         [pman addTaskObserver:self forKeyPath:@"artworks" task:^(id obj, NSDictionary *change) {
             PlaybackManager* pman = [PlaybackManager playbackManager];
             if ([pman.artworks count] > 0) {
-                self->chapterImagesArray = pman.artworks;
+                PlayerInfoViewController_v5* controller = weakSelf;
+                if (!controller) return;
+                controller->chapterImagesArray = pman.artworks;
+                if (controller->_browsingChapterArtwork) {
+                    [controller.chapterImagesCollection reloadData];
+                }
                 [weakSelf _syncChapterImageCollectionToCurrentArtwork];
             }
         }];
@@ -806,6 +875,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 - (void) playbackManagerDidChangeEpisodeNotification:(NSNotification*)notification
 {
     (void)notification;
+    [self _resumeFollowingChapterArtwork];
     PlaybackManager* pman = [PlaybackManager playbackManager];
     chapterImagesArray = pman.artworks ?: @[];
     [self reloadData];
@@ -3041,14 +3111,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
     // Scroll to current artwork after layout settles
     dispatch_async(dispatch_get_main_queue(), ^{
-        PlaybackManager* pman = [PlaybackManager playbackManager];
-        if (self->chapterImagesArray.count > 0 && pman.currentArtwork >= 0) {
-            NSUInteger collectionIndex = pman.currentArtwork + 1;
-            NSUInteger totalItems = self->chapterImagesArray.count + 1;
-            if (totalItems > collectionIndex && CGRectGetWidth(self.chapterImagesCollection.bounds) > 0) {
-                [self.chapterImagesCollection scrollToItemAtIndexPath:[NSIndexPath indexPathForRow:collectionIndex inSection:0] atScrollPosition:UICollectionViewScrollPositionCenteredHorizontally animated:NO];
-            }
-        }
+        [self _syncChapterImageCollectionToCurrentArtwork];
     });
 }
 
@@ -3092,6 +3155,16 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 - (void) viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
 
+    BOOL showsList = !self.videoViewController && [self _hasContentBelowImage];
+    BOOL allowsScrolling = self.videoViewController != nil || showsList;
+    if (self.tableView.scrollEnabled != allowsScrolling) {
+        self.tableView.scrollEnabled = allowsScrolling;
+    }
+    if (!allowsScrolling) {
+        _scrollingToChapterList = NO;
+        _chapterListAnchorActive = NO;
+    }
+
     if (!self.videoViewController && self.chapterImagesCollection &&
         (!CGSizeEqualToSize(self.chapterImagesCollection.bounds.size, [self _artworkSize]) ||
          !CGRectEqualToRect(self.transcriptContainerView.frame, [self _contentFrameForArtworkSize:[self _artworkSize]]))) {
@@ -3101,7 +3174,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     // The controls can resize after appearance; keep their covered area scrollable.
     UIEdgeInsets safeAreaInsets = self.view.safeAreaInsets;
     CGFloat bottomInset = self.bottomScrollInset;
-    if (!self.videoViewController && [self _hasContentBelowImage]) {
+    if (showsList) {
         CGFloat contentBelowImage = self.tableView.contentSize.height - [self _listContentOriginY];
         bottomInset = MAX(bottomInset, CGRectGetHeight(self.tableView.bounds) - safeAreaInsets.top - contentBelowImage);
     }
@@ -3116,8 +3189,9 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         self.tableView.verticalScrollIndicatorInsets = indicatorInsets;
         self.tableView.horizontalScrollIndicatorInsets = indicatorInsets;
     }
-    if (_didWillAppear) {
-        self.tableView.contentOffset = CGPointMake(0, -safeAreaInsets.top);
+    CGFloat topOffset = -self.tableView.adjustedContentInset.top;
+    if ((_didWillAppear || !allowsScrolling) && self.tableView.contentOffset.y != topOffset) {
+        self.tableView.contentOffset = CGPointMake(0, topOffset);
     }
     BOOL wasAtChapterList = ABS(self.tableView.contentOffset.y - _chapterListTargetY) < 0.5;
     if (_chapterListAnchorActive && (_scrollingToChapterList || wasAtChapterList || _chapterListTransitionActive)) {
@@ -3152,6 +3226,22 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     return CGRectMake(safeArea.left, 0, size.width, size.height);
 }
 
+- (void)_layoutChapterArtworkCollectionInFrame:(CGRect)frame
+{
+    UICollectionView* collection = self.chapterImagesCollection;
+    CGFloat previousWidth = CGRectGetWidth(collection.bounds);
+    BOOL restorePage = _browsingChapterArtwork && previousWidth > 0 && previousWidth != CGRectGetWidth(frame);
+    NSUInteger page = restorePage ? (NSUInteger)MAX(0, lround(collection.contentOffset.x / previousWidth)) : 0;
+    UICollectionViewFlowLayout* layout = (UICollectionViewFlowLayout*)collection.collectionViewLayout;
+    if (!CGSizeEqualToSize(layout.itemSize, frame.size)) {
+        layout.itemSize = frame.size;
+    }
+    collection.frame = frame;
+    if (restorePage) {
+        [self _scrollToChapterArtworkAtIndex:page];
+    }
+}
+
 - (void) layoutHeaderView
 {
     CGRect b = self.view.bounds;
@@ -3184,18 +3274,9 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         
         CGRect newFrameTemp = (CGRect){CGPointZero, [self _artworkSize]};
         
-        UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-        layout.sectionInset = UIEdgeInsetsMake(0, 0, 0, 0);
-        layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
-        [layout setMinimumInteritemSpacing:0.0f];
-        [layout setMinimumLineSpacing:0.0f];
-        
-        layout.itemSize = newFrameTemp.size;
-
-        self.chapterImagesCollection.collectionViewLayout = layout;
         CGRect contentFrame = [self _contentFrameForArtworkSize:newFrameTemp.size];
         self.imageView.frame = contentFrame;
-        self.chapterImagesCollection.frame = contentFrame;
+        [self _layoutChapterArtworkCollectionInFrame:contentFrame];
         self.transcriptContainerView.frame = contentFrame;
         [self.transcriptContainerView layoutIfNeeded];
         CGRect transcriptBounds = self.transcriptContainerView.bounds;
@@ -3227,8 +3308,6 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         chevronIndicatorView.frame = CGRectMake(CGRectGetMinX(contentFrame), CGRectGetHeight(newFrameTemp), CGRectGetWidth(contentFrame), chevronAreaHeight);
         chevronIndicatorView.tintColor = ICMutedTextColor;
 
-        self.tableView.scrollEnabled = YES;
-
         if (self.chapterImagesCollection.superview != self.chapterView) {
             [self.chapterView addSubview:self.chapterImagesCollection];
         }
@@ -3248,19 +3327,10 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
 - (void)orientationDidChange
 {
-    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-    layout.sectionInset = UIEdgeInsetsMake(0, 0, 0, 0);
-    layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
-    [layout setMinimumInteritemSpacing:0.0f];
-    [layout setMinimumLineSpacing:0.0f];
-
     CGRect newFrameTemp = (CGRect){CGPointZero, [self _artworkSize]};
-    layout.itemSize = newFrameTemp.size;
-
-    self.chapterImagesCollection.collectionViewLayout = layout;
     CGRect contentFrame = [self _contentFrameForArtworkSize:newFrameTemp.size];
     self.imageView.frame = contentFrame;
-    self.chapterImagesCollection.frame = contentFrame;
+    [self _layoutChapterArtworkCollectionInFrame:contentFrame];
     self.transcriptContainerView.frame = contentFrame;
     [self.transcriptContainerView layoutIfNeeded];
     CGRect transcriptBounds = self.transcriptContainerView.bounds;
@@ -3291,8 +3361,6 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
     chevronIndicatorView.hidden = !hasContent;
     chevronIndicatorView.frame = CGRectMake(CGRectGetMinX(contentFrame), CGRectGetHeight(newFrameTemp), CGRectGetWidth(contentFrame), chevronAreaHeight);
-
-    self.tableView.scrollEnabled = YES;
 
     [self.chapterImagesCollection reloadData];
     [self _syncChapterImageCollectionToCurrentArtwork];
@@ -4352,27 +4420,39 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     ChapterImageCell* cell = (ChapterImageCell*)[collectionView cellForItemAtIndexPath:indexPath];
     ICMetadataImage* artwork = cell.chapterArtwork;
     UIViewController* presenter = self.navigationController;
-    if (!cell.isChapterArtworkZoomAvailable || presenter.presentedViewController) {
+    NSArray<ICMetadataImage*>* artworks = chapterImagesArray;
+    NSInteger index = indexPath.item - 1;
+    if (!cell.isChapterArtworkZoomAvailable || presenter.presentedViewController ||
+        index < 0 || index >= (NSInteger)artworks.count || artworks[index] != artwork) {
         return;
     }
 
+    NSString* episodeHash = [PlaybackManager playbackManager].playingEpisode.objectHash;
+    __weak typeof(self) weakSelf = self;
     [artwork loadPlatformImageWithCompletion:^(UIImage* image) {
-        if (!image || presenter.presentedViewController || !presenter.viewIfLoaded.window) {
+        PlayerInfoViewController_v5* controller = weakSelf;
+        if (!controller || !image || presenter.presentedViewController || !presenter.viewIfLoaded.window ||
+            ![episodeHash isEqualToString:[PlaybackManager playbackManager].playingEpisode.objectHash]) {
             return;
         }
-        ICChapterArtworkZoomViewController* detail = [[ICChapterArtworkZoomViewController alloc] initWithImage:image label:artwork.label];
-        UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:detail];
+        [controller _holdChapterArtworkPosition];
+        ICChapterArtworkZoomViewController* detail = [[ICChapterArtworkZoomViewController alloc] initWithArtworks:artworks index:index image:image];
+        detail.didClose = ^(ICMetadataImage* selectedArtwork) {
+            PlayerInfoViewController_v5* controller = weakSelf;
+            if (!controller || ![episodeHash isEqualToString:[PlaybackManager playbackManager].playingEpisode.objectHash]) {
+                return;
+            }
+            NSUInteger selectedIndex = [controller->chapterImagesArray indexOfObjectIdenticalTo:selectedArtwork];
+            if (selectedIndex != NSNotFound) {
+                [controller _scrollToChapterArtworkAtIndex:selectedIndex + 1];
+            }
+            [controller _scheduleChapterArtworkReturn];
+        };
         // Keep the player visible to UIKit so covering it doesn't reset the carousel.
-        navigation.modalPresentationStyle = UIModalPresentationOverFullScreen;
-        navigation.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-        navigation.modalPresentationCapturesStatusBarAppearance = YES;
-        navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
-        [barAppearance configureWithOpaqueBackground];
-        barAppearance.backgroundColor = UIColor.blackColor;
-        navigation.navigationBar.standardAppearance = barAppearance;
-        navigation.navigationBar.scrollEdgeAppearance = barAppearance;
-        [presenter presentViewController:navigation animated:YES completion:nil];
+        detail.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        detail.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+        detail.modalPresentationCapturesStatusBarAppearance = YES;
+        [presenter presentViewController:detail animated:YES completion:nil];
     }];
 }
 
@@ -4454,6 +4534,9 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView
 {
+    if (scrollView == self.chapterImagesCollection) {
+        [self _holdChapterArtworkPosition];
+    }
     if (scrollView == self.tableView) {
         _scrollingToChapterList = NO;
         _chapterListAnchorActive = NO;
@@ -4468,6 +4551,9 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate
 {
+    if (scrollView == self.chapterImagesCollection && !decelerate) {
+        [self _scheduleChapterArtworkReturn];
+    }
     if (scrollView == self.transcriptTextView) {
         self.transcriptAutoFollowSuspended = YES;
         if (!decelerate && !self.transcriptSearchActive) {
@@ -4485,9 +4571,7 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     }
 
     if (scrollView == self.chapterImagesCollection) {
-        [currentImageTimer invalidate];
-        currentImageTimer = nil;
-        currentImageTimer = [NSTimer scheduledTimerWithTimeInterval: 30 target: self selector: @selector(afterTimerSetCurrentImg:) userInfo: nil repeats: NO];
+        [self _scheduleChapterArtworkReturn];
     }
 }
 
@@ -4507,10 +4591,31 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
     }
 }
 
--(void)afterTimerSetCurrentImg:(NSTimer *)timer {
-    [self _syncChapterImageCollectionToCurrentArtwork];
-    [currentImageTimer invalidate];
-    currentImageTimer = nil;
+- (void)_holdChapterArtworkPosition
+{
+    _browsingChapterArtwork = YES;
+    [_chapterArtworkReturnTimer invalidate];
+    _chapterArtworkReturnTimer = nil;
+}
+
+- (void)_scheduleChapterArtworkReturn
+{
+    if (!_browsingChapterArtwork) {
+        return;
+    }
+    [_chapterArtworkReturnTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    _chapterArtworkReturnTimer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:NO block:^(NSTimer* timer) {
+        [weakSelf _resumeFollowingChapterArtwork];
+        [weakSelf _syncChapterImageCollectionToCurrentArtwork];
+    }];
+}
+
+- (void)_resumeFollowingChapterArtwork
+{
+    _browsingChapterArtwork = NO;
+    [_chapterArtworkReturnTimer invalidate];
+    _chapterArtworkReturnTimer = nil;
 }
 
 - (void)_syncChapterImageCollectionToCurrentArtwork
@@ -4527,6 +4632,9 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
 
 - (void)changeChapterImageIndex:(NSUInteger)indexNumber
 {
+    if (_browsingChapterArtwork) {
+        return;
+    }
     if (self->chapterImagesArray.count <= 0)
     {
         PlaybackManager* pman = [PlaybackManager playbackManager];
@@ -4536,14 +4644,16 @@ static NSArray<NSValue*>* s_transcriptCachedRanges;
         }
     }
     [self.chapterImagesCollection reloadData];
+    [self _scrollToChapterArtworkAtIndex:indexNumber];
+}
+
+- (void)_scrollToChapterArtworkAtIndex:(NSUInteger)index
+{
     // Total items = chapterImagesArray.count + 1 (episode artwork at index 0)
-    NSUInteger totalItems = self->chapterImagesArray.count + 1;
-    if (totalItems > indexNumber)
-    {
-        if (CGRectGetWidth(self.chapterImagesCollection.bounds) != 0)
-        {
-            [self.chapterImagesCollection scrollToItemAtIndexPath:[NSIndexPath indexPathForRow:indexNumber inSection:0] atScrollPosition:UICollectionViewScrollPositionCenteredHorizontally animated:false];
-        }
+    if (index <= chapterImagesArray.count && self.chapterImagesCollection.dataSource &&
+        CGRectGetWidth(self.chapterImagesCollection.bounds) > 0) {
+        [self.chapterImagesCollection scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]
+                                            atScrollPosition:UICollectionViewScrollPositionCenteredHorizontally animated:NO];
     }
 }
 
