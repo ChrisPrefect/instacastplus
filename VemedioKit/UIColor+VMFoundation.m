@@ -165,6 +165,7 @@ static NSString* ICStoredHexFromColor(UIColor* color)
         return color;
     }
 
+    if (!legacyArchiveKey) return nil;
     id legacyObject = [defaults objectForKey:legacyArchiveKey];
     if (![legacyObject isKindOfClass:[NSData class]]) {
         return nil;
@@ -239,7 +240,7 @@ static NSString* ICStoredHexFromColor(UIColor* color)
     else {
         [defaults removeObjectForKey:hexKey];
     }
-    [defaults removeObjectForKey:legacyArchiveKey];
+    if (legacyArchiveKey) [defaults removeObjectForKey:legacyArchiveKey];
 }
 
 + (BOOL)ic_setColorHexString:(NSString*)hexString

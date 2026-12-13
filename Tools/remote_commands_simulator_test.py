@@ -47,6 +47,10 @@ def main():
     parser.add_argument('--evidence', type=Path, required=True)
     parser.add_argument('--stall-service', action='store_true')
     parser.add_argument('--prepare-ui', action='store_true')
+    parser.add_argument('--use-installed', action='store_true',
+                        help='Verify the installed bundle matches --app and avoid triggering App Intents reindexing')
+    parser.add_argument('--headset', choices=['plain', 'chapters'],
+                        help='Exercise system Next/Previous Track and live System Controls changes during playback')
     parser.add_argument('--transport-lifecycle', action='store_true', help='Exercise native Play/Pause, background return and system remote commands without losing handlers')
     args = parser.parse_args()
     out = args.evidence.resolve()
@@ -71,7 +75,11 @@ def main():
          '-framework', 'QuartzCore', str(source), '-o', str(library)])
     run(['codesign', '-s', '-', str(library)])
     run(['xcrun', 'simctl', 'terminate', args.udid, BUNDLE], check=False)
-    run(['xcrun', 'simctl', 'install', args.udid, str(args.app.resolve())])
+    if args.use_installed:
+        installed = run(['xcrun', 'simctl', 'get_app_container', args.udid, BUNDLE, 'app'])
+        run(['diff', '-qr', str(args.app.resolve()), installed])
+    else:
+        run(['xcrun', 'simctl', 'install', args.udid, str(args.app.resolve())])
     container = Path(run(['xcrun', 'simctl', 'get_app_container', args.udid, BUNDLE, 'data']))
     directory = container / 'Documents/RemoteCommandsProbe'
     directory.mkdir(parents=True, exist_ok=True)
@@ -82,9 +90,12 @@ def main():
         wav.writeframes(b'\0\0' * 8000 * 180)
     shutil.copy2(directory / 'fixture.wav', out / 'fixture.wav')
     files = [source, Path(__file__).resolve(), ROOT / 'Classes/PlaybackManager.m']
+    chapters = args.headset == 'chapters'
+    forward = 20 if chapters else 30
     (out / 'environment.json').write_text(json.dumps(dict(
         command=shlex.join([sys.executable, *sys.argv]), device=device, runtime=runtime,
-        app=str(args.app.resolve()), fixture='180s local PCM WAV, persisted PlaybackEpisode, PlayerControls=2, forward=45s',
+        app=str(args.app.resolve()), fixture='180s local PCM WAV, persisted PlaybackEpisode, ' + (
+            f'{args.headset}, PlayerControls=1, forward={forward}s, back=10s' if args.headset else 'PlayerControls=2, forward=45s'),
         stallServiceSeconds=1.1 if args.stall_service else 0,
         expected='Mini-player handler <500ms; service stall off main; correct commands/intervals; close disables; zero iOS playbackState writes',
         sourceSHA256={str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
@@ -132,7 +143,7 @@ def main():
         print(json.dumps(item), flush=True)
 
     launch('seed')
-    command('seed')
+    command('seed', headset=bool(args.headset), chapters=chapters, forward=forward)
     if args.prepare_ui:
         project = out / 'Startup.xcodeproj'
         project.mkdir(exist_ok=True)
@@ -163,14 +174,20 @@ final class NativeScrollTests: XCTestCase {
     command()
     time.sleep(1)
     tapped = command('tap', stall=args.stall_service)
+    # MediaPlayer starts with both commands enabled. Service return precedes applying the mode.
     state = wait(lambda s: s['ready'] and s['presented'] and s['playEnabled']
+                 and s['skipEnabled'] != s['seekEnabled']
                  and (not args.stall_service or s['serviceCalls']))
     check('mini-player returns promptly', tapped['actionMs'] < 500, tapped['actionMs'])
     if args.stall_service:
         check('slow command service keeps main thread free',
               all(not c['main'] and c['durationMs'] >= 1100 for c in state['serviceCalls']), state['serviceCalls'])
-    check('restored player configures skip controls', state['skipEnabled'] and not state['seekEnabled']
-          and state['intervals'] == [45] and state['pauseEnabled'], state)
+    if args.headset:
+        check('restored player configures chapter controls', state['seekEnabled'] and not state['skipEnabled']
+              and state['mode'] == 1 and state['nextEnabled'] and state['previousEnabled'], state)
+    else:
+        check('restored player configures skip controls', state['skipEnabled'] and not state['seekEnabled']
+              and state['intervals'] == [45] and state['pauseEnabled'], state)
     run(['xcrun', 'simctl', 'io', args.udid, 'screenshot', str(out / 'player.png')])
     if args.transport_lifecycle:
         command('auditTransport')
@@ -218,6 +235,43 @@ final class NativeScrollTests: XCTestCase {
         state = wait(lambda s: not s['paused'])
         check('headset toggle resumes the player', state['remoteSendResult'], state)
         check('remote Play/Pause preserves transport handlers', not state['transportLosses'], state)
+    if args.headset:
+        if not args.transport_lifecycle:
+            command('play')
+        wait(lambda s: not s['paused'] and s['time'] > 2 and s['chapters'] == (2 if chapters else 0))
+
+        def track(mode, name, chapter=None):
+            code, seconds = (4, forward) if name == 'Next' else (5, -10)
+            before = command()
+            target = chapter * 90 if chapter is not None else max(0, int(before['time']) + seconds)
+            sent = command('remote', command=code)['remoteSendResult']
+            deadline = time.monotonic() + 3
+            while True:
+                after = command()
+                reached = abs(after['time'] - target) < 1.5 and (chapter is None or after['chapter'] == chapter)
+                if reached or time.monotonic() >= deadline:
+                    break
+            check(f'{mode}: {name} Track', sent and reached and not after['paused']
+                  and before['episode'] == after['episode'] != '',
+                  dict(sent=sent, before=before['time'], expected=target, after=after['time'], chapter=after['chapter']))
+
+        track('Seeking and Skipping Chapters', 'Next', 1 if chapters else None)
+        run(['xcrun', 'simctl', 'io', args.udid, 'screenshot', str(out / 'next-track.png')])
+        track('Seeking and Skipping Chapters', 'Previous', 0 if chapters else None)
+        command('systemControls')
+        run(['xcrun', 'simctl', 'io', args.udid, 'screenshot', str(out / 'controls.png')])
+        for mode, label in [(2, 'Skipping'), (0, 'Seeking')]:
+            command('selectMode', mode=mode)
+            deadline = time.monotonic() + 3
+            while True:
+                state = command()
+                applied = (state['mode'] == mode and state['seekEnabled'] == (mode == 0)
+                           and state['skipEnabled'] == (mode == 2) and (mode != 2 or state['intervals'] == [forward]))
+                if applied or time.monotonic() >= deadline:
+                    break
+            check(f'{label} takes effect during playback', applied and not state['paused'], state)
+            track(label, 'Next')
+            track(label, 'Previous')
     command('configure', mode=0)
     state = wait(lambda s: s['seekEnabled'] and not s['skipEnabled'])
     check('changed control mode arrives', state['playEnabled'] and state['pauseEnabled'], state)
@@ -227,7 +281,8 @@ final class NativeScrollTests: XCTestCase {
     command('close')
     state = wait(lambda s: not s['playEnabled'] and not s['pauseEnabled'] and not s['skipEnabled'] and not s['seekEnabled']
                  and (not args.stall_service or len(s['serviceCalls']) == 2))
-    check('close wins over pending control changes', not state['ready'], state)
+    check('close wins over pending control changes', not state['ready'] and not state['nextEnabled']
+          and not state['previousEnabled'], state)
     check('iOS does not write macOS playbackState', state['playbackStateWrites'] == 0, state['playbackStateWrites'])
     shutil.copytree(container / 'Documents/Logs', out / 'Logs', dirs_exist_ok=True)
     if args.transport_lifecycle:

@@ -13,6 +13,7 @@
 + (id)sharedDatabaseManager;
 + (id)sharedAudioSession;
 + (id)playbackManager;
++ (UITableViewController*)viewController;
 - (void)save;
 - (void)close;
 - (void)reconstructObjectHash;
@@ -31,6 +32,7 @@ static atomic_bool auditTransport;
 static NSArray<MPRemoteCommand*>* transportCommands;
 static NSMutableArray* transportLosses;
 static BOOL remoteSendResult;
+static UINavigationController *settings;
 
 static void recordTransportLoss(MPRemoteCommand* command, NSString* operation) {
     if (!atomic_load(&auditTransport)) return;
@@ -65,6 +67,10 @@ static NSDictionary *snapshot(void) {
         @"playbackStateWrites":@(playbackStateWrites),
         @"presented":@(root().presentedViewController != nil),
         @"ready":[manager() valueForKey:@"ready"], @"paused":[manager() valueForKey:@"paused"],
+        @"time":[manager() valueForKey:@"time"], @"episode":[manager() valueForKeyPath:@"playingEpisode.objectHash"] ?: @"",
+        @"chapters":@([[manager() valueForKey:@"chapters"] count]), @"chapter":[manager() valueForKey:@"currentChapter"],
+        @"mode":@([NSUserDefaults.standardUserDefaults integerForKey:@"PlayerControls"]),
+        @"nextEnabled":@(center.nextTrackCommand.enabled), @"previousEnabled":@(center.previousTrackCommand.enabled),
         @"playEnabled":@(center.playCommand.enabled), @"pauseEnabled":@(center.pauseCommand.enabled),
         @"skipEnabled":@(center.skipForwardCommand.enabled), @"seekEnabled":@(center.seekForwardCommand.enabled),
         @"intervals":center.skipForwardCommand.preferredIntervals ?: @[]};
@@ -133,16 +139,34 @@ static NSDictionary *snapshot(void) {
                     NSManagedObjectContext *context = [database valueForKey:@"objectContext"];
                     id feed = [NSEntityDescription insertNewObjectForEntityForName:@"Feed" inManagedObjectContext:context];
                     [feed setValue:@"Remote command regression" forKey:@"title"];
-                    [feed setValue:[NSURL URLWithString:@"https://example.invalid/remote.xml"] forKey:@"sourceURL"];
+                    // A repeated URL merges the previous run's per-feed settings on cold launch.
+                    NSString *url = [NSString stringWithFormat:@"https://example.invalid/%@.xml", NSUUID.UUID.UUIDString];
+                    [feed setValue:[NSURL URLWithString:url] forKey:@"sourceURL"];
                     [feed setValue:@YES forKey:@"subscribed"];
-                    [feed setInteger:2 forKey:@"PlayerControls"];
-                    [feed setInteger:45 forKey:@"PlayerSkipForwardPeriod"];
+                    if ([request[@"headset"] boolValue]) {
+                        [defaults setInteger:1 forKey:@"PlayerControls"];
+                        [feed setInteger:[request[@"forward"] integerValue] forKey:@"PlayerSkipForwardPeriod"];
+                        [feed setInteger:10 forKey:@"PlayerSkipBackPeriod"];
+                    } else {
+                        [feed setInteger:2 forKey:@"PlayerControls"];
+                        [feed setInteger:45 forKey:@"PlayerSkipForwardPeriod"];
+                    }
                     episode = [NSEntityDescription insertNewObjectForEntityForName:@"Episode" inManagedObjectContext:context];
                     [episode setValue:feed forKey:@"feed"];
                     [episode setValue:@"Cold mini-player fixture" forKey:@"title"];
                     [episode setValue:NSUUID.UUID.UUIDString forKey:@"guid"];
                     [episode setValue:NSDate.date forKey:@"pubDate"];
                     [episode setValue:@180 forKey:@"duration"];
+                    if ([request[@"chapters"] boolValue]) {
+                        for (NSInteger i = 0; i < 2; i++) {
+                            id chapter = [NSEntityDescription insertNewObjectForEntityForName:@"Chapter" inManagedObjectContext:context];
+                            [chapter setValue:episode forKey:@"episode"];
+                            [chapter setValue:@(i) forKey:@"index"];
+                            [chapter setValue:@(90 * i) forKey:@"timecode"];
+                            [chapter setValue:@90 forKey:@"duration"];
+                            [chapter setValue:i ? @"Second" : @"First" forKey:@"title"];
+                        }
+                    }
                     [episode reconstructObjectHash];
                     id medium = [NSEntityDescription insertNewObjectForEntityForName:@"Medium" inManagedObjectContext:context];
                     [medium setValue:episode forKey:@"episode"];
@@ -157,6 +181,19 @@ static NSDictionary *snapshot(void) {
                     double start = CACurrentMediaTime();
                     [control sendActionsForControlEvents:UIControlEventTouchUpInside];
                     actionMs = (CACurrentMediaTime()-start)*1000;
+                } else if ([action isEqual:@"play"]) {
+                    UINavigationController *player = (id)root().presentedViewController;
+                    UIControl *play = [player.viewControllers.firstObject valueForKeyPath:@"controller.playButton"];
+                    [play sendActionsForControlEvents:UIControlEventTouchUpInside];
+                } else if ([action isEqual:@"systemControls"]) {
+                    UITableViewController *playback = [NSClassFromString(@"PlaybackSettingsViewController") viewController];
+                    settings = [[UINavigationController alloc] initWithRootViewController:playback];
+                    [root().presentedViewController presentViewController:settings animated:NO completion:nil];
+                    [playback tableView:playback.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:6 inSection:0]];
+                } else if ([action isEqual:@"selectMode"]) {
+                    UITableViewController *controls = (id)settings.topViewController;
+                    [controls tableView:controls.tableView didSelectRowAtIndexPath:
+                        [NSIndexPath indexPathForRow:[request[@"mode"] integerValue] inSection:0]];
                 } else if ([action isEqual:@"configure"]) {
                     id selected = [manager() valueForKey:@"playingEpisode"];
                     [[selected valueForKey:@"feed"] setInteger:[request[@"mode"] integerValue] forKey:@"PlayerControls"];

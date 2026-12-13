@@ -136,6 +136,9 @@ extern NSString* kDefaultDontDeleteUpNextWhenChangingEpisode;
 extern NSString* kDefaultAppearanceMode;
 extern NSString* kDefaultDarkModePureBlack;
 extern NSString* kDefaultFontSizeLarger;
+extern NSString* kDefaultUnplayedCountBadge;
+extern NSString* kDefaultUnplayedBadgeUsesInterfaceColor;
+extern NSString* kDefaultUnplayedBadgeColorHex;
 extern NSString* kDefaultTranscriptHighlightStyle;
 
 typedef NS_ENUM(NSInteger, ICTranscriptHighlightStyle) {

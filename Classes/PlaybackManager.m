@@ -1570,6 +1570,17 @@ didReceiveResponse:(NSURLResponse *)response
 #if TARGET_OS_IPHONE
         _remoteCommandQueue = dispatch_queue_create("com.iteconomy.instacastplus.remote-commands", DISPATCH_QUEUE_SERIAL);
 
+        // Changing System Controls doesn't change the playback rate or reopen the episode.
+        __weak PlaybackManager* weakSelf = self;
+        [USER_DEFAULTS addTaskObserver:self forKeyPath:kDefaultPlayerControls task:^(id obj, NSDictionary* change) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                CDEpisode* episode = weakSelf.playingEpisode;
+                if (episode && !weakSelf.failed) {
+                    [weakSelf _setupRemotePlaybackCenterWithEpisode:episode];
+                }
+            });
+        }];
+
         // overwrite current default on iOS, because we actually use the system volume
         [USER_DEFAULTS setFloat:1.0f forKey:kDefaultPlaybackVolume];
 
@@ -2140,6 +2151,9 @@ didReceiveResponse:(NSURLResponse *)response
 
 - (MPRemoteCommandHandlerStatus) _nextChapterEvent:(MPRemoteCommandEvent*)event
 {
+    // Chapters load asynchronously, so choose the action when the track command arrives.
+    if (self.chapters.count == 0) return [self _skipForwardEvent:event];
+
     [[AudioSession sharedAudioSession] resetSleepTimerForUserInteraction:@"remote-next-chapter"];
     [self nextChapter];
     return MPRemoteCommandHandlerStatusSuccess;
@@ -2147,6 +2161,8 @@ didReceiveResponse:(NSURLResponse *)response
 
 - (MPRemoteCommandHandlerStatus) _previousChapterEvent:(MPRemoteCommandEvent*)event
 {
+    if (self.chapters.count == 0) return [self _skipBackwardEvent:event];
+
     [[AudioSession sharedAudioSession] resetSleepTimerForUserInteraction:@"remote-previous-chapter"];
     [self previousChapter];
     return MPRemoteCommandHandlerStatusSuccess;

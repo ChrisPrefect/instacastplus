@@ -126,6 +126,9 @@ NSString* kDefaultPlayerControls = @"PlayerControls";
 NSString* kDefaultAppearanceMode = @"AppearanceMode";
 NSString* kDefaultDarkModePureBlack = @"DarkModePureBlack";
 NSString* kDefaultFontSizeLarger = @"FontSizeLarger";
+NSString* kDefaultUnplayedCountBadge = @"UnplayedCountBadge";
+NSString* kDefaultUnplayedBadgeUsesInterfaceColor = @"UnplayedBadgeUsesInterfaceColor";
+NSString* kDefaultUnplayedBadgeColorHex = @"UnplayedBadgeColorHex";
 NSString* kDefaultTranscriptHighlightStyle = @"TranscriptHighlightStyle";
 
 NSString* TapOnEpisodeAction = @"TapOnEpisodeAction";

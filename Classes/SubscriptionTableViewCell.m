@@ -17,6 +17,7 @@
 @property (nonatomic, readwrite, strong) UIImageView* newsModeIndicatorImageView;
 @property (nonatomic, assign) BOOL cachedNewsMode;
 @property (nonatomic) BOOL countLoadPending;
+@property (nonatomic) BOOL showsUnplayedBadge;
 @end
 
 
@@ -47,6 +48,8 @@
 		[self.contentView addSubview:_detailTextLabel2];
         
         _numberLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _numberLabel.textAlignment = NSTextAlignmentCenter;
+        _numberLabel.clipsToBounds = YES;
 		_numberLabel.font = [UIFont boldSystemFontOfSize:ICFontSize(13.f)];
 		[self.contentView addSubview:_numberLabel];
         
@@ -130,6 +133,40 @@
     }];
 }
 
++ (UIColor *)unplayedBadgeColor
+{
+    if ([USER_DEFAULTS boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor]) return ICTintColor;
+    return [UIColor ic_colorFromDefaults:USER_DEFAULTS hexKey:kDefaultUnplayedBadgeColorHex legacyArchiveKey:nil] ?: ICTintColor;
+}
+
+- (void)applyUnplayedBadgeColor:(UIColor *)color
+{
+    CGFloat red, green, blue;
+    BOOL light = [color getRed:&red green:&green blue:&blue alpha:NULL]
+        && (0.299 * red + 0.587 * green + 0.114 * blue > 0.6);
+    self.numberLabel.backgroundColor = color;
+    self.numberLabel.textColor = light ? UIColor.blackColor : UIColor.whiteColor;
+}
+
+- (void)updateAppearance
+{
+    self.selectedBackgroundView.backgroundColor = ICTableSelectedBackgroundColor;
+    self.textLabel.textColor = ICTextColor;
+    self.detailTextLabel.textColor = ICTextColor;
+    self.accessoryView.tintColor = ICMutedTextColor;
+    self.detailTextLabel2.textColor = ICMutedTextColor;
+    self.newsModeIndicatorImageView.tintColor = ICMutedTextColor;
+
+    self.showsUnplayedBadge = [USER_DEFAULTS boolForKey:kDefaultUnplayedCountBadge];
+    if (self.showsUnplayedBadge) {
+        [self applyUnplayedBadgeColor:[SubscriptionTableViewCell unplayedBadgeColor]];
+    } else {
+        self.numberLabel.backgroundColor = UIColor.clearColor;
+        self.numberLabel.textColor = ICMutedTextColor;
+    }
+    [self setNeedsLayout];
+}
+
 - (void) setObjectValue:(CDFeed *)objectValue
 {
     if (_objectValue != objectValue)
@@ -151,14 +188,7 @@
         self.detailTextLabel.text = objectValue.author;
         self.cachedNewsMode = [objectValue boolForKey:AutoDeleteNewsMode];
 
-        // Set colors once per cell configuration, not in layoutSubviews
-        self.selectedBackgroundView.backgroundColor = ICTableSelectedBackgroundColor;
-        self.textLabel.textColor = ICTextColor;
-        self.detailTextLabel.textColor = ICTextColor;
-        self.accessoryView.tintColor = ICMutedTextColor;
-        self.detailTextLabel2.textColor = ICMutedTextColor;
-        self.numberLabel.textColor = ICMutedTextColor;
-        self.newsModeIndicatorImageView.tintColor = ICMutedTextColor;
+        [self updateAppearance];
 
         NSURL* requestedImageURL = objectValue.imageURL;
         ImageCacheManager* iman = [ImageCacheManager sharedImageCacheManager];
@@ -214,7 +244,8 @@
     self.textLabel.font = [UIFont systemFontOfSize:ICFontSize(15.f)];
     self.detailTextLabel.font = [UIFont systemFontOfSize:ICFontSize(11.f)];
     self.detailTextLabel2.font = self.detailTextLabel.font;
-    self.numberLabel.font = [UIFont boldSystemFontOfSize:ICFontSize(13.f)];
+    BOOL badge = self.showsUnplayedBadge && self.numberLabel.text.length > 0;
+    self.numberLabel.font = [UIFont boldSystemFontOfSize:ICFontSize(badge ? 17.f : 13.f)];
 
     CGRect bounds = self.bounds;
     CGRect cframe = self.contentView.frame;
@@ -222,8 +253,13 @@
     // make sure the image is not wider than high
     self.imageView.frame = CGRectMake(10, 5, 56, 56);
 	
-	CGSize numViewSize = [self.numberLabel sizeThatFits:CGSizeZero];
-	CGFloat numLeft = CGRectGetMaxX(bounds)-25-numViewSize.width;
+    CGSize numViewSize = [self.numberLabel sizeThatFits:CGSizeZero];
+    if (badge) {
+        numViewSize.height = ceil(self.numberLabel.font.lineHeight + 5);
+        numViewSize.width = MAX(numViewSize.height, ceil(numViewSize.width) + 12);
+    }
+    self.numberLabel.layer.cornerRadius = badge ? numViewSize.height / 2 : 0;
+    CGFloat numLeft = CGRectGetMaxX(bounds) - (badge ? 29 : 25) - numViewSize.width;
 	self.numberLabel.frame = CGRectMake(numLeft, floorf((CGRectGetHeight(bounds)-numViewSize.height)/2), numViewSize.width, numViewSize.height);
 
 	

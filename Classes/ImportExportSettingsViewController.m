@@ -1225,6 +1225,10 @@ static const void* ICImportExportSceneStateAssociationKey = &ICImportExportScene
     if ([defaults objectForKey:WidgetThemeDefaultActive]) [xml appendFormat:@"    <widgetThemeDefaultActive>%@</widgetThemeDefaultActive>\n", [defaults boolForKey:WidgetThemeDefaultActive] ? @"true" : @"false"];
     NSString *widgetColorHex = [self _hexColorForDefaults:defaults hexKey:WidgetThemeColorHexCode colorDataKey:WidgetThemeColorCode];
     if (widgetColorHex.length > 0) [xml appendFormat:@"    <widgetColorHex>%@</widgetColorHex>\n", [self xmlEscape:widgetColorHex]];
+    [xml appendFormat:@"    <unplayedCountBadge>%@</unplayedCountBadge>\n", [defaults boolForKey:kDefaultUnplayedCountBadge] ? @"true" : @"false"];
+    [xml appendFormat:@"    <unplayedBadgeUsesInterfaceColor>%@</unplayedBadgeUsesInterfaceColor>\n", [defaults boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor] ? @"true" : @"false"];
+    NSString *badgeHex = [self _hexColorForDefaults:defaults hexKey:kDefaultUnplayedBadgeColorHex colorDataKey:nil];
+    if (badgeHex.length > 0) [xml appendFormat:@"    <unplayedBadgeColorHex>%@</unplayedBadgeColorHex>\n", badgeHex];
     if ([defaults objectForKey:kDefaultTranscriptHighlightStyle]) [xml appendFormat:@"    <transcriptHighlightStyle>%ld</transcriptHighlightStyle>\n", (long)[defaults integerForKey:kDefaultTranscriptHighlightStyle]];
     // Sleep Timer
     if ([defaults objectForKey:ScreenTimerAlwaysActive]) [xml appendFormat:@"    <sleepTimerAlways>%@</sleepTimerAlways>\n", [defaults boolForKey:ScreenTimerAlwaysActive] ? @"true" : @"false"];

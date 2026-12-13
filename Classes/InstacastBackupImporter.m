@@ -3139,6 +3139,9 @@ static NSMutableDictionary<NSString *, NSString *> *_feedURLMapping = nil;
         @"playerColorHex":          PlayerThemeColorHexCode,
         @"widgetThemeDefaultActive": WidgetThemeDefaultActive,
         @"widgetColorHex":          WidgetThemeColorHexCode,
+        @"unplayedCountBadge":      kDefaultUnplayedCountBadge,
+        @"unplayedBadgeUsesInterfaceColor": kDefaultUnplayedBadgeUsesInterfaceColor,
+        @"unplayedBadgeColorHex":   kDefaultUnplayedBadgeColorHex,
         @"transcriptHighlightStyle": kDefaultTranscriptHighlightStyle,
         @"smarthomeMQTTEnabled":    SmarthomeMQTTEnabled,
         @"smarthomeMQTTHost":       SmarthomeMQTTHost,
@@ -3199,6 +3202,7 @@ static NSMutableDictionary<NSString *, NSString *> *_feedURLMapping = nil;
         @"enableCachingOver3G", @"enableRefreshingOver3G", @"enableStreamingOver3G",
         @"uiSoundEnabled", @"uiHapticsEnabled", @"showBadge", @"dontDeleteUpNext", @"showUnavailable",
         @"themeDefaultActive", @"playerPerPodcastColor", @"widgetThemeDefaultActive",
+        @"unplayedCountBadge", @"unplayedBadgeUsesInterfaceColor",
         @"smarthomeMQTTEnabled", @"smarthomeAllowControl", @"smarthomeWiFiOnly",
         @"deviceMovementIntelligentSleep", @"screenTouchIntelligentSleep", @"volumeChangeIntelligentSleep",
         @"continuousPlay", @"autoDownloadWhileStreaming", @"enableCachingImagesOver3G",
@@ -3235,6 +3239,8 @@ static NSMutableDictionary<NSString *, NSString *> *_feedURLMapping = nil;
             ICBackupApplyColorHex(defaults, value, PlayerThemeColorHexCode, PlayerThemeColorCode);
         } else if ([xmlKey isEqualToString:@"widgetColorHex"]) {
             ICBackupApplyColorHex(defaults, value, WidgetThemeColorHexCode, WidgetThemeColorCode);
+        } else if ([xmlKey isEqualToString:@"unplayedBadgeColorHex"]) {
+            ICBackupApplyColorHex(defaults, value, kDefaultUnplayedBadgeColorHex, nil);
         } else if ([xmlKey isEqualToString:@"iCloudSyncEpisodes"]) {
             restoredEpisodesSyncEnabled = @([value isEqualToString:@"true"]);
         } else if ([xmlKey isEqualToString:@"iCloudSyncSubscriptions"]) {

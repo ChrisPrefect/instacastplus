@@ -10,12 +10,21 @@
 #import "InstacastAppDelegate.h"
 #import "ChapterImageCell.h"
 #import "ChooseThemeColorCell.h"
+#import "SubscriptionTableViewCell.h"
 #import "WidgetDataExporter.h"
 #import "InstacastPlus-Swift.h"
+
+typedef NS_ENUM(NSInteger, PodcastAppearanceRow) {
+    kBadgeEnabledRow,
+    kBadgePreviewRow,
+    kBadgeInterfaceColorRow,
+    kBadgeCustomColorRow,
+};
 
 typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
     kLanguage = 0,
     kEpisodesSection,
+    kPodcastsSection,
     kAppearanceThemeSection,
     kFontSizeSection,
     kTranscriptHighlightSection,
@@ -124,6 +133,9 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
             return 1;
         case kEpisodesSection:
             return 3;
+        case kPodcastsSection:
+            if (![USER_DEFAULTS boolForKey:kDefaultUnplayedCountBadge]) return 2;
+            return [USER_DEFAULTS boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor] ? 3 : 4;
         case kAppearanceThemeSection:
             return [ICAppearanceManager sharedManager].nightSettingMode ? 2 : 1;
         case kFontSizeSection:
@@ -173,6 +185,9 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
 {
+    if (indexPath.section == kPodcastsSection && indexPath.row == kBadgePreviewRow) {
+        return 67;
+    }
     if (indexPath.section == kAppIcons)
     {
         return 100;
@@ -215,6 +230,46 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
             cell.detailTextLabel.text = [self _titleForSwipeAction:action];
         }
         return cell;
+    }
+    else if (indexPath.section == kPodcastsSection)
+    {
+        if (indexPath.row == kBadgeEnabledRow || indexPath.row == kBadgeInterfaceColorRow) {
+            BOOL badgeSwitch = indexPath.row == kBadgeEnabledRow;
+            UITableViewCell *cell = [self switchCell];
+            cell.textLabel.text = badgeSwitch ? @"Unplayed Episodes Badge".ls : @"Use Interface Color".ls;
+            cell.textLabel.numberOfLines = 0;
+            UISwitch *control = (UISwitch *)cell.accessoryView;
+            control.on = [USER_DEFAULTS boolForKey:badgeSwitch ? kDefaultUnplayedCountBadge : kDefaultUnplayedBadgeUsesInterfaceColor];
+            SEL action = badgeSwitch ? @selector(toggleUnplayedBadge:) : @selector(toggleBadgeInterfaceColor:);
+            [control addTarget:self action:action forControlEvents:UIControlEventValueChanged];
+            return cell;
+        }
+        if (indexPath.row == kBadgeCustomColorRow) {
+            ChooseThemeColorCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ChooseThemeColorCell" forIndexPath:indexPath];
+            cell.textLabel.text = @"Badge Color".ls;
+            cell.disclosureView.tintColor = ICMutedTextColor;
+            cell.colorView.hidden = NO;
+            cell.colorView.layer.cornerRadius = 5;
+            cell.colorView.backgroundColor = [SubscriptionTableViewCell unplayedBadgeColor];
+            return cell;
+        }
+
+        SubscriptionTableViewCell *preview = [tableView dequeueReusableCellWithIdentifier:@"PodcastPreview"];
+        if (!preview) {
+            preview = [[SubscriptionTableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PodcastPreview"];
+            preview.selectionStyle = UITableViewCellSelectionStyleNone;
+            preview.userInteractionEnabled = NO;
+            preview.imageView.image = [UIImage imageNamed:@"appiconCore"];
+            preview.imageView.layer.cornerRadius = 10;
+            preview.imageView.clipsToBounds = YES;
+            preview.detailTextLabel.text = @"InstacastPlus";
+            preview.numberLabel.text = @"1";
+        }
+        preview.backgroundColor = ICGroupCellBackgroundColor;
+        preview.textLabel.text = @"Preview".ls;
+        preview.detailTextLabel2.text = [NSString stringWithFormat:@"%d Episodes".ls, 13];
+        [preview updateAppearance];
+        return preview;
     }
     else if (indexPath.section == kAppearanceThemeSection)
     {
@@ -536,6 +591,8 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
             return @"";
         case kEpisodesSection:
             return @"Episodes".ls;
+        case kPodcastsSection:
+            return @"Podcasts".ls;
         case kAppearanceThemeSection:
             return @"";
         case kFontSizeSection:
@@ -594,6 +651,16 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
     return nil;
 }
 
+- (void)previewBadgeColor:(UIColor *)color
+{
+    NSIndexPath *previewPath = [NSIndexPath indexPathForRow:kBadgePreviewRow inSection:kPodcastsSection];
+    SubscriptionTableViewCell *preview = (SubscriptionTableViewCell *)[self.tableView cellForRowAtIndexPath:previewPath];
+    [preview applyUnplayedBadgeColor:color];
+    NSIndexPath *colorPath = [NSIndexPath indexPathForRow:kBadgeCustomColorRow inSection:kPodcastsSection];
+    ChooseThemeColorCell *cell = (ChooseThemeColorCell *)[self.tableView cellForRowAtIndexPath:colorPath];
+    cell.colorView.backgroundColor = color;
+}
+
 - (void)colorPickerViewController:(UIColorPickerViewController *)viewController didSelectColor:(UIColor *)color continuously:(BOOL)continuously  API_AVAILABLE(ios(14.0)){
     switch (self->colorPickerTarget) {
         case ColorPickerTargetPlayer:
@@ -605,12 +672,19 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
         case ColorPickerTargetWidget:
             self->selectedWidgetColor = color;
             break;
+        case ColorPickerTargetUnplayedBadge:
+            [self previewBadgeColor:color];
+            break;
     }
 }
 
 -(void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)viewController
 API_AVAILABLE(ios(14.0)){
     switch (self->colorPickerTarget) {
+        case ColorPickerTargetUnplayedBadge:
+            [UIColor ic_setColor:viewController.selectedColor inDefaults:USER_DEFAULTS hexKey:kDefaultUnplayedBadgeColorHex legacyArchiveKey:nil];
+            [self previewBadgeColor:[SubscriptionTableViewCell unplayedBadgeColor]];
+            break;
         case ColorPickerTargetPlayer:
         {
             if (self->selectedPlayerColor)
@@ -731,6 +805,15 @@ API_AVAILABLE(ios(14.0)){
         return;
     }
 
+    else if (indexPath.section == kPodcastsSection && indexPath.row == kBadgeCustomColorRow) {
+        [tableView deselectRowAtIndexPath:indexPath animated:YES];
+        self->colorPickerTarget = ColorPickerTargetUnplayedBadge;
+        UIColorPickerViewController *picker = [[UIColorPickerViewController alloc] init];
+        picker.supportsAlpha = NO;
+        picker.selectedColor = [SubscriptionTableViewCell unplayedBadgeColor];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }
     else if (indexPath.section == kPlayerColor) {
         if (indexPath.row == 1) {
             self->colorPickerTarget = ColorPickerTargetPlayer;
@@ -903,6 +986,21 @@ API_AVAILABLE(ios(14.0)){
         // confirm re-enable with a sample tap
         PlayHapticFeedback(ICHapticFeedbackMedium);
     }
+}
+
+- (void)toggleUnplayedBadge:(UISwitch *)sender
+{
+    [USER_DEFAULTS setBool:sender.on forKey:kDefaultUnplayedCountBadge];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:kPodcastsSection] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)toggleBadgeInterfaceColor:(UISwitch *)sender
+{
+    if (!sender.on && ![USER_DEFAULTS objectForKey:kDefaultUnplayedBadgeColorHex]) {
+        [UIColor ic_setColor:ICTintColor inDefaults:USER_DEFAULTS hexKey:kDefaultUnplayedBadgeColorHex legacyArchiveKey:nil];
+    }
+    [USER_DEFAULTS setBool:sender.on forKey:kDefaultUnplayedBadgeUsesInterfaceColor];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:kPodcastsSection] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void) togglePureBlack:(UISwitch*)sender

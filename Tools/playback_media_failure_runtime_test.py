@@ -175,6 +175,7 @@ static int verificationCancellations;
 - (void)closeAndSaveCurrentPosition:(BOOL)save;
 - (void)_saveCurrentPlaybackPosition;
 - (void)_endNextItemHandover;
+- (void)_silenceTrimCancelHandoverWithReason:(NSString*)reason;
 - (void)_closeSilenceTrimPlayerSavingPosition:(BOOL)save;
 - (void)_setupRemotePlaybackCenterWithEpisode:(CDEpisode*)episode;
 - (void)_sendUpdateNotification;
@@ -210,6 +211,7 @@ static AudioSession *session;
 + (instancetype)playbackManager {return currentManager;}
 - (void)_saveCurrentPlaybackPosition {self.saves++;}
 - (void)_endNextItemHandover {self.handoverEnds++;}
+- (void)_silenceTrimCancelHandoverWithReason:(NSString*)reason {} // No standby engine in this AVPlayer fixture.
 - (void)_closeSilenceTrimPlayerSavingPosition:(BOOL)save {self.silenceTrimPlayer=nil;}
 - (void)_setupRemotePlaybackCenterWithEpisode:(CDEpisode*)episode {if(!episode)self.remoteClears++;}
 - (void)_sendUpdateNotification {self.updates++;}

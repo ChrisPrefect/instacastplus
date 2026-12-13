@@ -16,4 +16,8 @@
 @property (nonatomic, strong) UIColor* tableViewBackgroundColor;
 
 @property (nonatomic, strong) CDFeed* objectValue;
+
+- (void)updateAppearance;
++ (UIColor *)unplayedBadgeColor;
+- (void)applyUnplayedBadgeColor:(UIColor *)color;
 @end

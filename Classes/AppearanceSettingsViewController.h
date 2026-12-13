@@ -8,7 +8,8 @@
 typedef NS_ENUM(NSInteger, ColorPickerTarget) {
     ColorPickerTargetPlayer,
     ColorPickerTargetInterface,
-    ColorPickerTargetWidget
+    ColorPickerTargetWidget,
+    ColorPickerTargetUnplayedBadge
 };
 
 @interface AppearanceSettingsViewController : UITableViewController<UIColorPickerViewControllerDelegate>
