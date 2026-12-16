@@ -44,7 +44,7 @@ def main():
         xcode=run("xcodebuild", "-version").stdout.strip(), app=str(app),
         binaries={f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in app.glob("InstacastPlus*") if f.is_file()},
         fixture="Three podcasts with 1, 123 and 0 unplayed episodes and one played episode each.",
-        expected="Plain by default. Follow orange then blue interface tint. Pick an independent red badge, "
+        expected="Badge below widget, preview last and only when enabled. Seek setting below it, off by default. Follow orange then blue interface tint. Pick an independent red badge, "
                  "check preview, list and relaunch, return to interface color, disable and restore the custom badge."
     ), indent=2))
     run("xcrun", "simctl", "uninstall", args.udid, BUNDLE, check=False)
@@ -74,6 +74,7 @@ def main():
         exported = settings.findtext("unplayedCountBadge")
         color = settings.findtext("unplayedBadgeColorHex")
         defaults = plistlib.loads((container / "Library/Preferences" / (BUNDLE + ".plist")).read_bytes())
+        assert settings.findtext("darkenPlayedPortion") == "true" and defaults.get("DarkenPlayedPortion") is False
         assert exported == "true" and defaults.get("UnplayedCountBadge") is False
         assert settings.findtext("unplayedBadgeUsesInterfaceColor") == "false"
         assert color and color == defaults.get("UnplayedBadgeColorHex") and color != "#0066FF"
@@ -90,7 +91,7 @@ def main():
         (out / "result.json").write_text(json.dumps(result, indent=2))
         print(result)
         assert result["afterRestore"] == dict(UnplayedCountBadge=True, UnplayedBadgeUsesInterfaceColor=False,
-                                              UnplayedBadgeColorHex=color)
+                                              UnplayedBadgeColorHex=color, DarkenPlayedPortion=True)
 
 
 if __name__ == "__main__":

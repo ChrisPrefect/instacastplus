@@ -11,6 +11,7 @@
 - (void)playEpisode:(id)episode queueUpCurrent:(BOOL)queue at:(double)position autostart:(BOOL)autostart;
 - (void)save;
 - (void)play;
+- (void)seekToTime:(NSTimeInterval)time tolerance:(BOOL)tolerance;
 - (void)pause;
 - (NSInteger)_chaptersSection;
 @end
@@ -29,6 +30,8 @@ static NSDictionary *snapshot(void) {
     UIViewController *content = player.viewControllers.firstObject;
     UITableViewController *info = [content valueForKey:@"infoViewController"];
     UIViewController *controls = [content valueForKey:@"controller"];
+    UIView *slider = [controls valueForKey:@"timeSlider"];
+    CGRect bar = [slider convertRect:slider.bounds toView:nil];
     UITableView *table = info.tableView;
     NSInteger section = [(id)info _chaptersSection];
     NSInteger rows = (section >= 0 && section < table.numberOfSections) ? [table numberOfRowsInSection:section] : 0;
@@ -46,6 +49,8 @@ static NSDictionary *snapshot(void) {
         @"insetBottom": @(table.contentInset.bottom), @"indicatorBottom": @(table.verticalScrollIndicatorInsets.bottom),
         @"requestedBottom": [info valueForKey:@"bottomScrollInset"] ?: @0,
         @"controlsTop": @(CGRectGetMinY(pane)), @"controlsHeight": @(pane.size.height),
+        @"slider": @[@(CGRectGetMinX(bar)), @(CGRectGetMidY(bar)), @(CGRectGetWidth(bar)), @(player.view.window.bounds.size.width)],
+        @"position": [slider valueForKey:@"value"] ?: @0,
         @"lastRowBottom": @(CGRectGetMaxY(last)), @"lastRowHit": @(cell && (hit == cell || [hit isDescendantOfView:cell])),
         @"willAppearFlag": [info valueForKey:@"didWillAppear"] ?: @NO,
         @"playbackTime": [pman valueForKey:@"time"] ?: @0};
@@ -84,6 +89,7 @@ static NSDictionary *snapshot(void) {
                     [medium setValue:[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"fixture.wav"]] forKey:@"fileURL"];
                     [medium setValue:@"audio/wav" forKey:@"mimeType"];
                     NSArray *titles = @[@"Preshow", @"Intro", @"MacBook Pro PROLED XDR", @"Mac mit Touch", @"iPad mini OLED", @"iPhone Duo", @"Security", @"AI: Modelle und Prompting", @"FreeMilk + BitRig", @"SofaTime TV-Tracking", @"AntiNote Mehrzwecknotizen", @"Pixel 11 Rambler/Klartext-Diktat", @"Outro", @"Postshow"];
+                    if ([request[@"chapterless"] boolValue]) titles = @[];
                     for (NSInteger i=0; i<titles.count; i++) {
                         id chapter = [NSEntityDescription insertNewObjectForEntityForName:@"Chapter" inManagedObjectContext:context];
                         [chapter setValue:episode forKey:@"episode"];
@@ -99,6 +105,10 @@ static NSDictionary *snapshot(void) {
                     CGFloat height = [request[@"height"] doubleValue];
                     controls.view.frame = CGRectMake(0, content.view.bounds.size.height-height, content.view.bounds.size.width, height);
                     [[content valueForKey:@"infoViewController"] setValue:@(height) forKey:@"bottomScrollInset"];
+                } else if ([action isEqual:@"seek"]) {
+                    [[NSClassFromString(@"PlaybackManager") playbackManager] seekToTime:[request[@"time"] doubleValue] tolerance:NO];
+                } else if ([action isEqual:@"darken"]) {
+                    [NSUserDefaults.standardUserDefaults setBool:[request[@"enabled"] boolValue] forKey:@"DarkenPlayedPortion"];
                 } else if ([action isEqual:@"pause"]) {
                     [[NSClassFromString(@"PlaybackManager") playbackManager] pause];
                 } else if ([action isEqual:@"play"]) {

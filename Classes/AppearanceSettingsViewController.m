@@ -16,7 +16,6 @@
 
 typedef NS_ENUM(NSInteger, PodcastAppearanceRow) {
     kBadgeEnabledRow,
-    kBadgePreviewRow,
     kBadgeInterfaceColorRow,
     kBadgeCustomColorRow,
 };
@@ -24,13 +23,14 @@ typedef NS_ENUM(NSInteger, PodcastAppearanceRow) {
 typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
     kLanguage = 0,
     kEpisodesSection,
-    kPodcastsSection,
     kAppearanceThemeSection,
     kFontSizeSection,
     kTranscriptHighlightSection,
     kPlayerColor,
     kPInterfaceColor,
     kWidgetColor,
+    kPodcastsSection,
+    kSeekBarSection,
     kAppIcons,
     kAppIconSuggestion,
     kInterfaceSoundsSection,
@@ -126,6 +126,11 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
     return kNumberOfSections;
 }
 
+- (NSInteger)badgePreviewRow
+{
+    return [USER_DEFAULTS boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor] ? kBadgeInterfaceColorRow + 1 : kBadgeCustomColorRow + 1;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
     switch (section) {
@@ -134,8 +139,9 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
         case kEpisodesSection:
             return 3;
         case kPodcastsSection:
-            if (![USER_DEFAULTS boolForKey:kDefaultUnplayedCountBadge]) return 2;
-            return [USER_DEFAULTS boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor] ? 3 : 4;
+            return [USER_DEFAULTS boolForKey:kDefaultUnplayedCountBadge] ? self.badgePreviewRow + 1 : 1;
+        case kSeekBarSection:
+            return 1;
         case kAppearanceThemeSection:
             return [ICAppearanceManager sharedManager].nightSettingMode ? 2 : 1;
         case kFontSizeSection:
@@ -185,7 +191,7 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    if (indexPath.section == kPodcastsSection && indexPath.row == kBadgePreviewRow) {
+    if (indexPath.section == kPodcastsSection && indexPath.row == self.badgePreviewRow) {
         return 67;
     }
     if (indexPath.section == kAppIcons)
@@ -236,7 +242,7 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
         if (indexPath.row == kBadgeEnabledRow || indexPath.row == kBadgeInterfaceColorRow) {
             BOOL badgeSwitch = indexPath.row == kBadgeEnabledRow;
             UITableViewCell *cell = [self switchCell];
-            cell.textLabel.text = badgeSwitch ? @"Unplayed Episodes Badge".ls : @"Use Interface Color".ls;
+            cell.textLabel.text = badgeSwitch ? @"Highlight Unplayed Episodes".ls : @"Use Interface Color".ls;
             cell.textLabel.numberOfLines = 0;
             UISwitch *control = (UISwitch *)cell.accessoryView;
             control.on = [USER_DEFAULTS boolForKey:badgeSwitch ? kDefaultUnplayedCountBadge : kDefaultUnplayedBadgeUsesInterfaceColor];
@@ -244,7 +250,7 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
             [control addTarget:self action:action forControlEvents:UIControlEventValueChanged];
             return cell;
         }
-        if (indexPath.row == kBadgeCustomColorRow) {
+        if (indexPath.row != self.badgePreviewRow) {
             ChooseThemeColorCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ChooseThemeColorCell" forIndexPath:indexPath];
             cell.textLabel.text = @"Badge Color".ls;
             cell.disclosureView.tintColor = ICMutedTextColor;
@@ -270,6 +276,16 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
         preview.detailTextLabel2.text = [NSString stringWithFormat:@"%d Episodes".ls, 13];
         [preview updateAppearance];
         return preview;
+    }
+    else if (indexPath.section == kSeekBarSection)
+    {
+        UITableViewCell *cell = [self switchCell];
+        cell.textLabel.text = @"Highlight Played Portion".ls;
+        cell.textLabel.numberOfLines = 0;
+        UISwitch *control = (UISwitch *)cell.accessoryView;
+        control.on = [USER_DEFAULTS boolForKey:kDefaultDarkenPlayedPortion];
+        [control addTarget:self action:@selector(toggleDarkenPlayedPortion:) forControlEvents:UIControlEventValueChanged];
+        return cell;
     }
     else if (indexPath.section == kAppearanceThemeSection)
     {
@@ -593,6 +609,8 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
             return @"Episodes".ls;
         case kPodcastsSection:
             return @"Podcasts".ls;
+        case kSeekBarSection:
+            return @"Seek Bar".ls;
         case kAppearanceThemeSection:
             return @"";
         case kFontSizeSection:
@@ -653,7 +671,7 @@ typedef NS_ENUM(NSInteger, AppearanceSettingsSections) {
 
 - (void)previewBadgeColor:(UIColor *)color
 {
-    NSIndexPath *previewPath = [NSIndexPath indexPathForRow:kBadgePreviewRow inSection:kPodcastsSection];
+    NSIndexPath *previewPath = [NSIndexPath indexPathForRow:self.badgePreviewRow inSection:kPodcastsSection];
     SubscriptionTableViewCell *preview = (SubscriptionTableViewCell *)[self.tableView cellForRowAtIndexPath:previewPath];
     [preview applyUnplayedBadgeColor:color];
     NSIndexPath *colorPath = [NSIndexPath indexPathForRow:kBadgeCustomColorRow inSection:kPodcastsSection];
@@ -805,7 +823,7 @@ API_AVAILABLE(ios(14.0)){
         return;
     }
 
-    else if (indexPath.section == kPodcastsSection && indexPath.row == kBadgeCustomColorRow) {
+    else if (indexPath.section == kPodcastsSection && indexPath.row == kBadgeCustomColorRow && indexPath.row != self.badgePreviewRow) {
         [tableView deselectRowAtIndexPath:indexPath animated:YES];
         self->colorPickerTarget = ColorPickerTargetUnplayedBadge;
         UIColorPickerViewController *picker = [[UIColorPickerViewController alloc] init];
@@ -1001,6 +1019,11 @@ API_AVAILABLE(ios(14.0)){
     }
     [USER_DEFAULTS setBool:sender.on forKey:kDefaultUnplayedBadgeUsesInterfaceColor];
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:kPodcastsSection] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)toggleDarkenPlayedPortion:(UISwitch *)sender
+{
+    [USER_DEFAULTS setBool:sender.on forKey:kDefaultDarkenPlayedPortion];
 }
 
 - (void) togglePureBlack:(UISwitch*)sender

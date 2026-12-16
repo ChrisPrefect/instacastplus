@@ -59,7 +59,7 @@ static void runFixture(NSString *action, id database, NSManagedObjectContext *co
                     callbacks:(ICBackupImportCallbacks){0} completion:^(NSInteger imported, NSInteger queued, NSError *failure) {
                         if (failure) return;
                         NSDictionary *values = [defaults dictionaryWithValuesForKeys:@[
-                            @"UnplayedCountBadge", @"UnplayedBadgeUsesInterfaceColor", @"UnplayedBadgeColorHex"
+                            @"UnplayedCountBadge", @"UnplayedBadgeUsesInterfaceColor", @"UnplayedBadgeColorHex", @"DarkenPlayedPortion"
                         ]];
                         [[NSJSONSerialization dataWithJSONObject:values options:0 error:NULL]
                             writeToURL:[documents URLByAppendingPathComponent:@"restored.json"] atomically:YES];

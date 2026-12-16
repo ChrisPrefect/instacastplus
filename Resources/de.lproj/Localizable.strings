@@ -352,7 +352,9 @@
 "Larger" = "Grösser";
 "Even Larger" = "Noch grösser";
 "Largest" = "Am grössten";
-"Unplayed Episodes Badge" = "Badge für ungespielte Folgen";
+"Highlight Unplayed Episodes" = "ungespielte Folgen prominent anzeigen";
+"Seek Bar" = "Zeitleiste";
+"Highlight Played Portion" = "Gespielten Teil hervorheben";
 "Badge Color" = "Badge-Farbe";
 "Transcript Highlight" = "Transkript-Hervorhebung";
 "Bold and Colored" = "Fett und farbig";

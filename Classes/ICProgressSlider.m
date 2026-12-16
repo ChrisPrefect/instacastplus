@@ -9,22 +9,22 @@
 #import "ICProgressSlider.h"
 #import "ImageFunctions.h"
 
+static UIColor *ICSeekBarHighlightColor(void)
+{
+    // The same translucent gray lightens dark tracks and darkens light tracks.
+    return [UIColor colorWithWhite:0.5 alpha:0.55];
+}
+
 @interface ICProgressSliderChapterMarkersView : UIView
 @property (nonatomic, strong) NSArray<NSNumber*>* chapterMarkers;
 @property (nonatomic, strong) UIColor* markerColor;
 @property (nonatomic, assign) double currentValue;
+@property (nonatomic, assign) BOOL highlightsCurrentChapter;
 @end
 
 @implementation ICProgressSliderChapterMarkersView
 
-- (void) drawRect:(CGRect)rect {
-    if (!self.chapterMarkers || self.chapterMarkers.count == 0) return;
-
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGRect bounds = self.bounds;
-    CGFloat trackWidth = CGRectGetWidth(bounds) - 4;  // Same as slider track
-    CGFloat trackHeight = CGRectGetHeight(bounds);
-
+- (void)drawCurrentChapterInContext:(CGContextRef)ctx width:(CGFloat)trackWidth height:(CGFloat)trackHeight {
     // Determine current chapter segment boundaries
     double segmentStart = 0.0;
     double segmentEnd = 1.0;
@@ -58,8 +58,19 @@
     // Draw highlight for current chapter segment
     CGFloat highlightX = 2 + floorf(trackWidth * segmentStart);
     CGFloat highlightW = floorf(trackWidth * segmentEnd) - floorf(trackWidth * segmentStart);
-    CGContextSetFillColorWithColor(ctx, [UIColor colorWithWhite:0.5 alpha:0.55].CGColor);
+    CGContextSetFillColorWithColor(ctx, ICSeekBarHighlightColor().CGColor);
     CGContextFillRect(ctx, CGRectMake(highlightX, 0, highlightW, trackHeight));
+}
+
+- (void) drawRect:(CGRect)rect {
+    if (self.chapterMarkers.count == 0) return;
+
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGFloat trackWidth = CGRectGetWidth(self.bounds) - 4;
+    CGFloat trackHeight = CGRectGetHeight(self.bounds);
+    if (self.highlightsCurrentChapter) {
+        [self drawCurrentChapterInContext:ctx width:trackWidth height:trackHeight];
+    }
 
     // Draw chapter marker lines
     UIColor* color = self.markerColor ?: [UIColor colorWithWhite:0.5 alpha:0.6];
@@ -85,7 +96,7 @@
 @property (nonatomic, assign) CGRect trackingKnobStartRect;
 @property (nonatomic, assign) CGRect trackingKnobRect;
 @property (nonatomic, strong) UIButton* knobButton;
-@property (nonatomic, strong) UIImageView* trackView;
+@property (nonatomic, strong) UIView* trackView;
 @property (nonatomic, strong) UIImageView* backgroundView;
 @property (nonatomic, strong) UIImageView* progressView;
 @property (nonatomic, strong) ICProgressSliderChapterMarkersView* chapterMarkersView;
@@ -109,23 +120,26 @@
     _progressView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self addSubview:_progressView];
     
-    
-    UIImage* trackImage = ICImageFromByDrawingInContext(CGSizeMake(7, 7), ^(void) {
-        [self.tintColor set];
-        UIRectFill(CGRectMake(0, 0, 10, 10));
-    });
-    
-    _trackView = [[UIImageView alloc] initWithImage:trackImage];
-    _trackView.hidden = YES;
-    _trackView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self addSubview:_trackView];
-
     _chapterMarkersView = [[ICProgressSliderChapterMarkersView alloc] initWithFrame:CGRectZero];
     _chapterMarkersView.backgroundColor = [UIColor clearColor];
+    _chapterMarkersView.contentMode = UIViewContentModeRedraw;
     _chapterMarkersView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _chapterMarkersView.userInteractionEnabled = NO;
     [self addSubview:_chapterMarkersView];
 
+    _trackView = [[UIView alloc] initWithFrame:CGRectZero];
+    _trackView.backgroundColor = ICSeekBarHighlightColor();
+    _trackView.userInteractionEnabled = NO;
+    _trackView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [self insertSubview:_trackView belowSubview:_chapterMarkersView];
+
+    [self updatePlayedPortion];
+    __weak ICProgressSlider *weakSelf = self;
+    [USER_DEFAULTS addTaskObserver:self forKeyPath:kDefaultDarkenPlayedPortion task:^(id obj, NSDictionary *change) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf updatePlayedPortion];
+        });
+    }];
 
 	_knobButton = [UIButton buttonWithType:UIButtonTypeCustom];
 	_knobButton.frame = CGRectMake(0, 0, 44, 25);
@@ -145,6 +159,19 @@
     
     self.scrubbingModesEnabled = YES;
     self.contentMode = UIViewContentModeRedraw;
+}
+
+- (void)dealloc
+{
+    [USER_DEFAULTS removeTaskObserver:self forKeyPath:kDefaultDarkenPlayedPortion];
+}
+
+- (void)updatePlayedPortion
+{
+    BOOL highlightPlayedPortion = [USER_DEFAULTS boolForKey:kDefaultDarkenPlayedPortion];
+    self.trackView.hidden = !highlightPlayedPortion;
+    self.chapterMarkersView.highlightsCurrentChapter = !highlightPlayedPortion;
+    [self.chapterMarkersView setNeedsDisplay];
 }
 
 - (id) initWithCoder:(NSCoder *)aDecoder
@@ -223,7 +250,9 @@
         self.trackView.frame = [self _trackRect];
         if (self.chapterMarkersView.currentValue != _value) {
             self.chapterMarkersView.currentValue = _value;
-            [self.chapterMarkersView setNeedsDisplay];
+            if (self.chapterMarkersView.highlightsCurrentChapter) {
+                [self.chapterMarkersView setNeedsDisplay];
+            }
         }
         [self setNeedsLayout];
 	}

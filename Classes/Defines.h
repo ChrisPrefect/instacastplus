@@ -139,6 +139,7 @@ extern NSString* kDefaultFontSizeLarger;
 extern NSString* kDefaultUnplayedCountBadge;
 extern NSString* kDefaultUnplayedBadgeUsesInterfaceColor;
 extern NSString* kDefaultUnplayedBadgeColorHex;
+extern NSString* kDefaultDarkenPlayedPortion;
 extern NSString* kDefaultTranscriptHighlightStyle;
 
 typedef NS_ENUM(NSInteger, ICTranscriptHighlightStyle) {

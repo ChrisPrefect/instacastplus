@@ -53,21 +53,39 @@ final class NativeScrollTests: XCTestCase {
         try checkBadge("Podcast 0", enabled: false, blue: blue)
     }
 
+    private func openAppearance(german: Bool) -> XCUIElement {
+        sidebar(german ? "Einstellungen" : "Settings")
+        app.staticTexts[german ? "Darstellung" : "Appearance"].firstMatch.tap()
+        let title = german ? "ungespielte Folgen prominent anzeigen" : "Highlight Unplayed Episodes"
+        let row = app.cells.containing(.staticText, identifier: title).firstMatch
+        let table = app.tables.firstMatch
+        for _ in 0..<3 {
+            if row.exists && row.isHittable && row.frame.midY < app.frame.height * 0.55 { break }
+            table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+                .press(forDuration: 0.1, thenDragTo: table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        capture("Appearance settings")
+        XCTAssertTrue(row.isHittable, app.debugDescription)
+        let widget = app.switches[german ? "Farbe der Bedienelemente verwenden" : "Use Interface Color"].firstMatch
+        XCTAssertLessThan(widget.frame.midY, row.frame.minY)
+        return row.switches.firstMatch
+    }
+
     private func toggle(german: Bool) throws {
-        let settings = german ? "Einstellungen" : "Settings"
         let appearance = german ? "Darstellung" : "Appearance"
         let preview = german ? "Vorschau" : "Preview"
-        let title = german ? "Badge für ungespielte Folgen" : "Unplayed Episodes Badge"
-        sidebar(settings)
-        app.staticTexts[appearance].firstMatch.tap()
-        let row = app.cells.containing(.staticText, identifier: title).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
-        let control = row.switches.firstMatch
+        let control = openAppearance(german: german)
+        let seek = app.switches[german ? "Gespielten Teil hervorheben" : "Highlight Played Portion"].firstMatch
+        XCTAssertGreaterThan(seek.frame.minY, control.frame.maxY)
+        XCTAssertEqual(seek.value as? String, german ? "0" : "1")
+        seek.tap()
+        XCTAssertEqual(seek.value as? String, german ? "1" : "0")
         XCTAssertEqual(control.value as? String, german ? "0" : "1")
-        capture("Preview before " + appearance)
-        try checkBadge(preview, enabled: !german)
+        XCTAssertEqual(app.staticTexts[preview].exists, !german)
         if !german {
-            let follow = app.switches["Use Interface Color"].firstMatch
+            try checkBadge(preview, enabled: true)
+            let follow = app.switches.matching(identifier: "Use Interface Color").element(boundBy: 1)
             XCTAssertEqual(follow.value as? String, "0")
             follow.tap()
             XCTAssertFalse(app.staticTexts["Badge Color"].exists)
@@ -77,26 +95,30 @@ final class NativeScrollTests: XCTestCase {
         control.tap()
         XCTAssertEqual(control.value as? String, german ? "1" : "0")
         capture("Preview after " + appearance)
-        try checkBadge(preview, enabled: german, blue: !german)
+        XCTAssertEqual(app.staticTexts[preview].exists, german)
         if german {
-            let follow = app.switches["Farbe der Bedienelemente verwenden"].firstMatch
+            let follow = app.switches.matching(identifier: "Farbe der Bedienelemente verwenden").element(boundBy: 1)
             XCTAssertTrue(follow.isHittable, app.debugDescription)
             XCTAssertEqual(follow.value as? String, "1")
+            XCTAssertGreaterThan(app.staticTexts[preview].frame.minY, follow.frame.maxY)
+            XCTAssertLessThan(app.staticTexts[preview].frame.maxY, seek.frame.minY)
+            try checkBadge(preview, enabled: true)
         }
         app.navigationBars[appearance].buttons.firstMatch.tap()
         sidebar("Podcasts")
     }
 
     private func chooseBadgeColor() throws {
-        sidebar("Settings")
-        app.staticTexts["Appearance"].firstMatch.tap()
-        let follow = app.switches["Use Interface Color"].firstMatch
+        _ = openAppearance(german: false)
+        let follow = app.switches.matching(identifier: "Use Interface Color").element(boundBy: 1)
         XCTAssertTrue(follow.isHittable, app.debugDescription)
         XCTAssertEqual(follow.value as? String, "1")
         try checkBadge("Preview", enabled: true, blue: true)
         follow.tap()
         let choice = app.staticTexts["Badge Color"].firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(choice.frame.maxY, app.staticTexts["Preview"].frame.minY)
+        XCTAssertLessThan(app.staticTexts["Preview"].frame.maxY, app.switches["Highlight Played Portion"].firstMatch.frame.minY)
         choice.tap()
         let red = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] 'rot ' OR label BEGINSWITH[c] 'red '")).firstMatch
         XCTAssertTrue(red.waitForExistence(timeout: 10), app.debugDescription)

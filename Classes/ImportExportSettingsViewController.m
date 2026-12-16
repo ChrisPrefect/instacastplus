@@ -1229,6 +1229,7 @@ static const void* ICImportExportSceneStateAssociationKey = &ICImportExportScene
     [xml appendFormat:@"    <unplayedBadgeUsesInterfaceColor>%@</unplayedBadgeUsesInterfaceColor>\n", [defaults boolForKey:kDefaultUnplayedBadgeUsesInterfaceColor] ? @"true" : @"false"];
     NSString *badgeHex = [self _hexColorForDefaults:defaults hexKey:kDefaultUnplayedBadgeColorHex colorDataKey:nil];
     if (badgeHex.length > 0) [xml appendFormat:@"    <unplayedBadgeColorHex>%@</unplayedBadgeColorHex>\n", badgeHex];
+    [xml appendFormat:@"    <darkenPlayedPortion>%@</darkenPlayedPortion>\n", [defaults boolForKey:kDefaultDarkenPlayedPortion] ? @"true" : @"false"];
     if ([defaults objectForKey:kDefaultTranscriptHighlightStyle]) [xml appendFormat:@"    <transcriptHighlightStyle>%ld</transcriptHighlightStyle>\n", (long)[defaults integerForKey:kDefaultTranscriptHighlightStyle]];
     // Sleep Timer
     if ([defaults objectForKey:ScreenTimerAlwaysActive]) [xml appendFormat:@"    <sleepTimerAlways>%@</sleepTimerAlways>\n", [defaults boolForKey:ScreenTimerAlwaysActive] ? @"true" : @"false"];
